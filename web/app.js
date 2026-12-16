@@ -1223,7 +1223,9 @@ async function setScreenArea(a) {
   document.body.innerHTML = "";
   document.body.style.background = "#000";
   try { await api("/api/screen", { scale: a.scale }); } catch {}
-  window.close();
+  // the Tauri window zooms in place; Edge's window closes and server.py reopens it at the new scale
+  if (window.NATIVE98) location.replace("/?resumed=1");
+  else window.close();
 }
 
 // ------------------------------------------------------------------ Find

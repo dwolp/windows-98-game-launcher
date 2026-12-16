@@ -2,6 +2,7 @@
 
     py tools\\check.py            all views
     py tools\\check.py start tip  only these
+    py tools\\check.py --rust     the same, with the Rust (Tauri) backend instead of server.py
 
 Starts a read-only copy of the server on port 8099 (no POST can change
 anything, and app.js blocks writes in demo mode too), opens every demo view in
@@ -28,6 +29,8 @@ from pngdiff import diff         # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "shots"
 PORT = 8099
+RUST = "--rust" in sys.argv          # check the Tauri app's backend (its --serve mode) instead of server.py
+RUST_EXE = ROOT / "tauri" / "target" / "release" / "windows98se.exe"
 
 # name: (demo, seconds to let the demo's own timers run, compare with the last run?)
 VIEWS = {
@@ -104,7 +107,8 @@ def start_server():
     env = dict(os.environ, DESKTOP98_PORT=str(PORT), DESKTOP98_SETTINGS=str(test_settings()))
     # its log goes to a file: a pipe nobody reads fills up and stops the server
     log = open(SHOTS / "server.log", "w", encoding="utf-8", errors="replace")
-    proc = subprocess.Popen([sys.executable, "server.py", "--no-window", "--read-only"], cwd=ROOT, env=env,
+    cmd = [str(RUST_EXE), "--serve", "--read-only"] if RUST else [sys.executable, "server.py", "--no-window", "--read-only"]
+    proc = subprocess.Popen(cmd, cwd=ROOT, env=env,
                             stdout=log, stderr=subprocess.STDOUT, creationflags=0x08000000)
     for _ in range(240):                      # the first start may rebuild the games cache
         if proc.poll() is not None:
@@ -200,7 +204,7 @@ def write_index(rows):
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or list(VIEWS)
+    want = [a for a in sys.argv[1:] if a != "--rust"] or list(VIEWS)
     unknown = [n for n in want if n not in VIEWS]
     if unknown:
         raise SystemExit("unknown view(s): %s. Known: %s" % (", ".join(unknown), ", ".join(VIEWS)))

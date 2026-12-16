@@ -247,7 +247,7 @@ function sortItems(items, key, desc) {
 // Our test tracker's verdict (notes\Game test tracker.md), for the games in it
 const TESTED = { ok: "Works", fix: "Works with a fix", bad: "Has issues", test: "Being tested" };
 const testedText = (g) => !g.ts ? "" : TESTED[g.ts] + (g.ta ? ` (almanac #${g.ta})` : g.ti?.length ? ` (${g.ti.map((n) => "#" + n).join(", ")})` : "");
-const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", r98: "Rust-DOS, Windows 98", rd: "Rust-DOS", pc: "This PC's Windows",
+const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", rd: "Rust-DOS", pc: "This PC's Windows",
   exo: g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
 const collNode = (c) => child(ROOT, { type: "coll", c });
 const gameNode = (g) => child(collNode(g.c), { type: "game", g });
@@ -1940,7 +1940,6 @@ function rustTab(g, W) {
     p.innerHTML = "Loading...";
     api("/api/runs?id=" + encodeURIComponent(g.id)).then((k) => {
       const exoName = g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox";
-      const defName = k.default === "builtin" ? "Rust-DOS's built-in Windows" : "eXo's Windows 98";
       p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div>Plays in: <b class="now">${esc(RUNS_TEXT({ ...g, r: k.runs }) || "(not installed)")}</b></div></div>
         <div class="etched" style="margin:10px 0"></div>
         <fieldset><legend>Start this game in</legend>
@@ -1948,16 +1947,14 @@ function rustTab(g, W) {
           <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
           ${k.can ? "" : `<div class="hint">eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS.</div>`}
         </fieldset>
-        ${g.c === "w9x" ? `<fieldset><legend>Windows in Rust-DOS</legend>
-          <select class="field win" style="width:100%"><option value="default">Default (${esc(defName)})</option>
-            <option value="builtin">Rust-DOS's built-in Windows (starts in seconds)</option><option value="win98">eXo's Windows 98 (boots it)</option></select>
-          <div style="margin-top:8px">Rust-DOS <u>s</u>ettings for this game:</div>
+        ${g.c === "w9x" ? `<fieldset><legend>Rust-DOS's built-in Windows</legend>
+          <div>Rust-DOS <u>s</u>ettings for this game:</div>
           <input class="field set" style="width:100%;margin-top:3px" spellcheck="false" placeholder="e.g. win32_depth=8; fullscreen=true">
         </fieldset>` : ""}
-        <div class="hint">Hold Shift while a game starts to play it eXo's way that time${g.c === "w9x" ? ", Ctrl for the other Windows" : ""}. Saved in exo-kit\\${esc(k.list)}.</div>`;
-      if (g.c === "w9x") { $(".win", p).value = k.windows; $(".set", p).value = k.settings; }
+        <div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in exo-kit\\${esc(k.list)}.</div>`;
+      if (g.c === "w9x") $(".set", p).value = k.settings;
       const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
-        windows: g.c === "w9x" ? $(".win", p).value : undefined, settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
+        settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
       const first = JSON.stringify(state());
       const applyBtn = $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply");
       const changed = () => { if (applyBtn) applyBtn.disabled = JSON.stringify(state()) === first; };

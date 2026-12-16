@@ -21,16 +21,13 @@ NAME = "Windows 98 SE"
 
 # The kit's program and its games lists; not its caches, logs, backups or profile maps
 KIT_FILES = ["kit.ps1", "README.txt", "games.txt", "dos-games.txt", "win3x-games.txt",
-             "1 Make Windows 98 copy.bat", "2 Apply games list.bat", "3 Apply DOS games list.bat",
+             "2 Apply games list.bat", "3 Apply DOS games list.bat",
              "4 Apply Win3x games list.bat"]
 
 KIT_INI = """# eXo + Rust-DOS kit settings
 # Games Setup (Control Panel) fills in the collection folders when you add them there.
 # Your eXoWin9x "eXo" folder: the one with util\\ and eXoWin9x\\ in it.
 # exo=
-# Which Windows eXoWin9x games start in: builtin (Rust-DOS's own, starts in seconds)
-# or win98 (boots eXo's Windows 98). Hold Ctrl at launch for the other one.
-windows=builtin
 # Your eXoDOS "eXo" folder: the one with util\\ and eXoDOS\\ in it (leave it out if you have no eXoDOS).
 # exodos=
 # Your eXoWin3x "eXo" folder: the one with util\\ and eXoWin3x\\ in it (leave it out if you have no eXoWin3x).
@@ -63,9 +60,6 @@ Setting it up on a new computer
      kit.ini and switches the collections' games to Rust-DOS (the games lists in exo-kit\\).
    Cancel, and Setup opens again next time. Later changes: Control Panel > Games Setup.
 
-5. Only for eXoWin9x games set to start in eXo's Windows 98 (not the built-in Windows):
-   run exo-kit\\"1 Make Windows 98 copy.bat" once, or copy rust-dos\\os\\exo-w98.vhd from the
-   old computer.
 
 Your settings (wallpaper, favorites, play times...) are kept in this folder
 (settings.json, recent.json, plays.json, webview\\), so the folder can be moved as a whole.

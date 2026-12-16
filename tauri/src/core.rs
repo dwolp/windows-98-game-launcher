@@ -829,7 +829,6 @@ fn list_extras(g: &Game, sub: &str) -> Option<Value> {
 
 const MARKER: &str = "eXo + Rust-DOS kit";
 re!(BOOTS_W98, r"(?im)^\s*imgmount\s+c\s+\S*x98\\W98-C\.vhd\s*$");
-re!(WINDOWS_LINE, r"^\s*windows\s*=\s*(.+?)\s*$");
 
 struct KitList {
     all: bool,
@@ -858,17 +857,6 @@ fn read_list(c: &str) -> KitList {
     lst
 }
 
-fn kit_windows() -> String {
-    if let Ok(t) = read_text(&kit().join("kit.ini")) {
-        for l in t.lines() {
-            if let Some(m) = WINDOWS_LINE.captures(l) {
-                return m[1].to_string();
-            }
-        }
-    }
-    "win98".into()
-}
-
 fn hooked(f: &Path) -> bool {
     std::fs::read(f).map(|b| String::from_utf8_lossy(&b).contains(MARKER)).unwrap_or(false)
 }
@@ -891,14 +879,8 @@ fn kit_state(g: &Game) -> Map<String, Value> {
     let entry = names.iter().find(|n| lst.named.contains_key(*n));
     let wanted = !skipped && (lst.all || entry.is_some());
     let extra = entry.map(|e| lst.named[e].clone()).unwrap_or_default();
-    let (mut win_, mut settings) = ("default".to_string(), vec![]);
-    for s0 in extra.split('\n') {
-        if s0 == "builtin" || s0 == "win98" {
-            win_ = s0.into();
-        } else if !s0.is_empty() {
-            settings.push(s0.to_string());
-        }
-    }
+    // "builtin" and "win98" are left from when there was a Windows 98 mode
+    let settings: Vec<&str> = extra.split('\n').filter(|s0| !s0.is_empty() && *s0 != "builtin" && *s0 != "win98").collect();
     let (hk, can) = match g.c.as_str() {
         "w9x" => (
             hooked(&folder.join("exception.bat")),
@@ -913,14 +895,11 @@ fn kit_state(g: &Game) -> Map<String, Value> {
     m.insert("wanted".into(), json!(wanted));
     m.insert("hooked".into(), json!(hk));
     m.insert("can".into(), json!(can));
-    m.insert("windows".into(), json!(win_));
-    m.insert("default".into(), json!(kit_windows()));
     m.insert("settings".into(), json!(settings.join("; ")));
     m
 }
 
-/// rb = Rust-DOS's built-in Windows, r98 = Rust-DOS booting Windows 98,
-/// rd = Rust-DOS, exo = eXo's DOSBox(-X), pc = this Windows, '' = not installed.
+/// rb = Rust-DOS's built-in Windows (eXoWin9x games), rd = Rust-DOS, exo = eXo's DOSBox(-X), pc = this Windows, '' = not installed.
 fn runs_in(g: &Game) -> &'static str {
     match g.c.as_str() {
         "own" => return "rd",
@@ -938,19 +917,11 @@ fn runs_in(g: &Game) -> &'static str {
     if !(b("wanted") && b("hooked") && b("can")) {
         return "exo";
     }
-    if g.c != "w9x" {
-        return "rd";
-    }
-    let w = if k["windows"] == "default" { k["default"].as_str().unwrap_or("") } else { k["windows"].as_str().unwrap_or("") };
-    if w == "builtin" {
-        "rb"
-    } else {
-        "r98"
-    }
+    if g.c == "w9x" { "rb" } else { "rd" }
 }
 
 /// Change the game's line(s) in its kit list, the way a person would.
-fn edit_list(g: &Game, rust: bool, windows: Option<&str>, settings: Option<&str>) -> std::io::Result<()> {
+fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()> {
     let c = g.c.as_str();
     let f = kit().join(list_file(c));
     let data = std::fs::read(&f)?;
@@ -984,9 +955,8 @@ fn edit_list(g: &Game, rust: bool, windows: Option<&str>, settings: Option<&str>
     }
     let mut extra: Option<String> = None;
     if c == "w9x" {
-        if let Some(w) = windows {
-            let mut parts: Vec<String> = if w == "builtin" || w == "win98" { vec![w.into()] } else { vec![] };
-            parts.extend(settings.unwrap_or("").split(';').map(str::trim).filter(|x| !x.is_empty()).map(String::from));
+        if let Some(set) = settings {
+            let parts: Vec<&str> = set.split(';').map(str::trim).filter(|x| !x.is_empty()).collect();
             extra = Some(parts.join("; "));
         }
     }
@@ -1723,10 +1693,8 @@ fn game_profile(g: &Game) -> Option<PathBuf> {
         }
         return None;
     }
-    let sl = format!("exo-{}", slug(&folder));
-    let win_ = format!("{sl}-win");
-    let order = if runs_in(g) != "r98" { [win_, sl] } else { [sl, win_] };
-    order.iter().map(|n| gdir.join(format!("{n}.conf"))).find(|c| c.is_file())
+    let conf = gdir.join(format!("exo-{}-win.conf", slug(&folder)));
+    conf.is_file().then_some(conf)
 }
 
 fn system_info() -> (String, String) {
@@ -1803,7 +1771,7 @@ fn report_draft(g: &Game, what: &str) -> Result<Value, String> {
         parts.extend([
             "### For a Windows game, how did it run?".into(),
             "".into(),
-            (if runs == "r98" { "In a Windows 98 image (eXo's)" } else { "In the built-in Windows (98 SE)" }).into(),
+            "In the built-in Windows (98 SE)".into(),
             "".into(),
         ]);
     }
@@ -1822,7 +1790,6 @@ fn report_draft(g: &Game, what: &str) -> Result<Value, String> {
     }
     let plays = match runs {
         "rb" => "Rust-DOS's built-in Windows",
-        "r98" => "Rust-DOS, booting eXo's Windows 98 image",
         "rd" => "Rust-DOS",
         "exo" => "eXo's DOSBox (not Rust-DOS)",
         _ if windows => "Rust-DOS's built-in Windows",
@@ -2265,9 +2232,8 @@ fn post(r: &Req) -> Resp {
                 return Resp::err(409, "The games list is still being applied. Try again in a moment.");
             }
             let rust = data.get("rust").and_then(Value::as_bool).unwrap_or(true);
-            let w = data.get("windows").and_then(Value::as_str);
             let set = data.get("settings").and_then(Value::as_str);
-            if let Err(e) = edit_list(g, rust, w, set) {
+            if let Err(e) = edit_list(g, rust, set) {
                 return Resp::err(500, format!("OSError: {e}"));
             }
             run_apply(&g.c);

@@ -37,6 +37,8 @@ windows=builtin
 # exowin3x=
 # Close Rust-DOS when the game ends (true), or stay at the DOS prompt (false).
 closeonexit=true
+# Where eXoDOS games play: rustdos (the games in dos-games.txt in Rust-DOS) or dosbox (all of them eXo's way).
+exodosin=rustdos
 """
 
 README = """Windows 98 SE - a Windows 98 desktop for the eXo collections and Rust-DOS

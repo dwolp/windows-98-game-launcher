@@ -83,7 +83,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false; CLOSE_ON_EXIT = data.closeOnExit !== false;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox;
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -1271,7 +1271,9 @@ function startItems() {
     } },
     { label: "&Settings", icon: "settings", sub: () => [
       { label: "&Control Panel", icon: "control", action: () => openFolder(child(MYCOMP, { type: "control" })) },
-      { label: "&Display", icon: "display", action: () => showDisplay() },
+      { sep: true },
+      // every Control Panel applet, straight from here
+      ...folderItems(child(MYCOMP, { type: "control" })).map((a) => ({ label: a.name === "System Configuration" ? "S&ystem Configuration" : "&" + a.name, icon: a.icon, action: a.open })),
     ] },
     { label: "&Find", icon: "find", sub: () => [{ label: "&Files or Folders...", icon: "find", action: openFind }] },
     { label: "&Help", icon: "help", action: showAbout },
@@ -1916,7 +1918,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = true, CLOSE_ON_EXIT = true;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = true, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -1978,7 +1980,7 @@ function rustTab(g, W) {
 const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
 function showMsconfig() {
   const su = startupSettings();
-  let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT;
+  let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT, dosbox = EXODOS_DOSBOX;
   const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
   const apply = () => {
     store.set("startup", su);
@@ -1988,6 +1990,9 @@ function showMsconfig() {
       api("/api/prefs", { stepAside: aside }).then(() => { STEP_ASIDE = aside; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
     if (close !== CLOSE_ON_EXIT)
       api("/api/prefs", { closeOnExit: close }).then(() => { CLOSE_ON_EXIT = close; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
+    if (dosbox !== EXODOS_DOSBOX)
+      api("/api/prefs", { exodosDosbox: dosbox }).then(() => loadGames()).then(() => refreshAll())
+        .catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
   };
   tabbed(W, ["General", "Games"], [
     (p) => {
@@ -2027,7 +2032,12 @@ function showMsconfig() {
         <fieldset style="margin-top:8px"><legend>When a game ends</legend>
           <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""}> <span><u>C</u>lose Rust-DOS</span></label>
           <div style="margin:6px 0 0 22px">Without it, Rust-DOS stays open at the DOS prompt. This goes for Rust-DOS games
-            (eXo's and the ones added with Games Setup) from the next time each one starts.</div></fieldset>`;
+            (eXo's and the ones added with Games Setup) from the next time each one starts.</div></fieldset>
+        <fieldset style="margin-top:8px"><legend>eXoDOS</legend>
+          <label style="display:block"><input type="checkbox" class="dosbox" ${dosbox ? "checked" : ""}> <span>Play all eXoDOS games in eXo's <u>D</u>OSBox</span></label>
+          <div style="margin:6px 0 0 22px">The way eXo starts them, not in Rust-DOS. Turn it off again to go back to Rust-DOS;
+            the games' Rust-DOS profiles are kept. Holding Shift when a game starts does this for one game.</div></fieldset>`;
+      $(".dosbox", p).onchange = (e) => { dosbox = e.target.checked; };
       $(".aside", p).onchange = (e) => { aside = e.target.checked; };
       $(".close", p).onchange = (e) => { close = e.target.checked; };
     },
@@ -2422,6 +2432,10 @@ function demo() {
     toggleStart();
     setTimeout(() => { $$(".menu.start .row")[1].onclick(); setTimeout(() => { $$(".menu")[1].querySelector(".row").onclick();
       setTimeout(() => $$(".menu")[2].querySelector(".row").onclick(), 150); }, 150); }, 200);
+  }
+  if (d === "startsettings") {
+    toggleStart();
+    setTimeout(() => [...$$(".menu.start .row")].find((r) => r.textContent.startsWith("Settings"))?.onclick(), 200);
   }
   if (d === "start") {
     toggleStart();

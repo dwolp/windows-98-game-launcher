@@ -930,6 +930,9 @@ fn runs_in(g: &Game) -> &'static str {
     if !installed(g) {
         return "";
     }
+    if g.c == "dos" && exodos_in_dosbox() {
+        return "exo";
+    }
     let k = kit_state(g);
     let b = |n: &str| k[n].as_bool().unwrap_or(false);
     if !(b("wanted") && b("hooked") && b("can")) {
@@ -1178,6 +1181,11 @@ fn detect_collection(path: &str) -> Vec<Value> {
 /// Set name=value in kit.ini, keeping its comments, BOM and line ends.
 /// kit.ini closeonexit= (default true): Rust-DOS closes when the game ends, not at the DOS prompt.
 /// The kit applies it to eXo games; the desktop to the games added with Games Setup.
+/// kit.ini exodosin=dosbox: every eXoDOS game starts eXo's way (the kit's hook steps aside).
+fn exodos_in_dosbox() -> bool {
+    kit_ini().get("exodosin").is_some_and(|v| v.eq_ignore_ascii_case("dosbox"))
+}
+
 fn close_on_exit() -> bool {
     let v = kit_ini().get("closeonexit").map(|v| v.to_lowercase()).unwrap_or_default();
     !matches!(v.as_str(), "false" | "no" | "off" | "0")
@@ -2081,7 +2089,7 @@ fn get(r: &Req) -> Resp {
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays(),
+                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "exodosDosbox": exodos_in_dosbox(), "plays": read_plays(),
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         "/api/tracker" => {
@@ -2348,6 +2356,12 @@ fn post(r: &Req) -> Resp {
                 if let Err(e) = edit_kit_ini("closeonexit", if v { "true" } else { "false" }) {
                     return Resp::err(500, e.to_string());
                 }
+            }
+            if let Some(v) = data.get("exodosDosbox").and_then(Value::as_bool) {
+                if let Err(e) = edit_kit_ini("exodosin", if v { "dosbox" } else { "rustdos" }) {
+                    return Resp::err(500, e.to_string());
+                }
+                reload_games();     // "plays in" changes for every installed eXoDOS game
             }
             Resp::json(200, json!({"ok": true}))
         }

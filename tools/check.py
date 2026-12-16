@@ -40,6 +40,7 @@ VIEWS = {
     "labels":     ("labels", 0.5, True),
     "start":      ("start", 1.0, True),
     "startgame":  ("startgame", 1.2, True),
+    "startsettings": ("startsettings", 0.8, True),
     "folder":     ("folder", 1.0, True),
     "mycomputer": ("mycomputer", 0.8, True),
     "thumbs":     ("thumbs", 1.5, True),

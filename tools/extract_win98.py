@@ -32,7 +32,8 @@ ICON_FILES = ["DESK.CPL", "SHELL32.DLL", "EXPLORER.EXE", "PIFMGR.DLL", "MORICONS
               "BROWSEUI.DLL", "SHDOCVW.DLL", "SNDVOL32.EXE", "USER.EXE",
               # file types: text, documents, pictures, sound and video
               "NOTEPAD.EXE", "WORDPAD.EXE", "KODAKIMG.EXE", "MPLAYER.EXE", "CDPLAYER.EXE",
-              "APPWIZ.CPL"]  # Games Setup (Add/Remove Programs)
+              "APPWIZ.CPL",  # Games Setup (Add/Remove Programs)
+              "MSCONFIG.EXE"]  # System Configuration (the desktop's own startup settings)
 # eXo's DOSBox, for the "plays in eXo's DOSBox" mark (not from the Windows 98 disk)
 DOSBOX_EXE = Path(r"E:\eXoDOS\eXo\emulators\dosbox\DOSBox.exe")
 

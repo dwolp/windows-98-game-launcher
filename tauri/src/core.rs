@@ -1907,7 +1907,8 @@ fn get(r: &Req) -> Resp {
             let cs: Vec<Value> = colls().iter().map(|c| json!([c.key, c.name])).collect();
             return Resp::json(200, json!({"games": slim, "recent": read_recent(), "scale": s0.get("scale").cloned().unwrap_or(json!(1)),
                                           "collections": cs, "problems": problems(),
-                                          "fullscreen": st().full.load(Ordering::Relaxed)}));
+                                          "fullscreen": st().full.load(Ordering::Relaxed),
+                                          "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false)}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -2102,14 +2103,16 @@ fn post(r: &Req) -> Resp {
             Resp::json(200, json!({"ok": true}))
         }
         "/api/fullscreen" => {
-            // the window's full screen, kept for the next start
+            // the window's full screen, kept for the next start ("now": false only keeps it, as System Configuration does)
             let on = data.get("on").and_then(Value::as_bool).unwrap_or(false);
             if !st().readonly {
                 let _ = write_settings(vec![("fullscreen", json!(on))]);
             }
-            st().full.store(on, Ordering::Relaxed);
-            if let Some(ui) = st().ui.get() {
-                ui(Ui::FullScreen(on));
+            if data.get("now").and_then(Value::as_bool).unwrap_or(true) {
+                st().full.store(on, Ordering::Relaxed);
+                if let Some(ui) = st().ui.get() {
+                    ui(Ui::FullScreen(on));
+                }
             }
             Resp::json(200, json!({"on": on}))
         }

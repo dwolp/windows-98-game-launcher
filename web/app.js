@@ -41,7 +41,7 @@ const ICO = {
   winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
-  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", msconfig: "msconfig-1", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
@@ -75,7 +75,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -165,7 +165,9 @@ function folderItems(n) {
     case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
       { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
-        desc: "Tells this desktop where your eXo collections and Rust-DOS are, and adds games from their folders." }];
+        desc: "Tells this desktop where your eXo collections and Rust-DOS are, and adds games from their folders." },
+      { kind: "applet", name: "System Configuration", icon: "msconfig", open: () => showMsconfig(),
+        desc: "Chooses how this desktop starts: the Windows 98 logo, the startup sound, full screen." }];
     case "game": return gameFolderItems(n.g);
     case "extras": return extrasItems(n);
   }
@@ -1077,6 +1079,7 @@ function showRun() {
       if (["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
       if (q === "explorer") { openFolder(ROOT); return; }
       if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
+      if (q === "msconfig" || q === "msconfig.exe") { showMsconfig(); return; }
       const g = GAMES.find((x) => x.t.toLowerCase() === q) || GAMES.find((x) => x.t.toLowerCase().startsWith(q)) || GAMES.find((x) => x.t.toLowerCase().includes(q));
       if (g) launch(g.id);
       else msgBox(raw, `Cannot find the file '${esc(raw)}' (or one of its components). Make sure the path and filename are correct and that all required libraries are available.`, "error");
@@ -1485,12 +1488,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false;
+let FULLSCREEN = false, START_FULL = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
   if (window.NATIVE98) {
-    try { FULLSCREEN = (await api("/api/fullscreen", { on: !FULLSCREEN })).on; } catch (e) { msgBox("Full Screen", e.message); }
+    try { FULLSCREEN = START_FULL = (await api("/api/fullscreen", { on: !FULLSCREEN })).on; } catch (e) { msgBox("Full Screen", e.message); }
   } else if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen().catch(() => {});
 }
@@ -1540,6 +1543,48 @@ function rustTab(g, W) {
       };
     }).catch((e) => { p.textContent = e.message; });
   };
+}
+
+// ------------------------------------------------------------------ System Configuration Utility (msconfig)
+// How the desktop starts. The logo and sound are kept in the page's storage, full screen in settings.json.
+const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
+function showMsconfig() {
+  const su = startupSettings();
+  let full = START_FULL;
+  const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
+  const apply = () => {
+    store.set("startup", su);
+    if (window.NATIVE98 && full !== START_FULL)
+      api("/api/fullscreen", { on: full, now: false }).then(() => { START_FULL = full; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
+  };
+  tabbed(W, ["General"], [
+    (p) => {
+      const draw = () => {
+        const mode = su.logo && su.sound ? "normal" : !su.logo && !su.sound && !su.sel ? "quick" : "sel";
+        p.innerHTML = `<fieldset><legend>Startup selection</legend>
+            <label style="display:block;margin:2px 0 6px"><input type="radio" name="su" value="normal" ${mode === "normal" ? "checked" : ""}> <span><u>N</u>ormal startup - show the Windows 98 logo and play the startup sound</span></label>
+            <label style="display:block;margin-bottom:6px"><input type="radio" name="su" value="quick" ${mode === "quick" ? "checked" : ""}> <span><u>Q</u>uick startup - go straight to the desktop</span></label>
+            <label style="display:block;margin-bottom:4px"><input type="radio" name="su" value="sel" ${mode === "sel" ? "checked" : ""}> <span><u>S</u>elective startup</span></label>
+            <div style="padding-left:22px">
+              <label style="display:block;margin-bottom:4px"><input type="checkbox" class="logo" ${su.logo ? "checked" : ""} ${mode === "sel" ? "" : "disabled"}> <span>Show the "Starting Windows 98" <u>l</u>ogo</span></label>
+              <label style="display:block"><input type="checkbox" class="snd" ${su.sound ? "checked" : ""} ${mode === "sel" ? "" : "disabled"}> <span>Play the Windows startup s<u>o</u>und</span></label></div></fieldset>
+          <fieldset><legend>Window</legend>
+            <label style="display:block"><input type="checkbox" class="full" ${full ? "checked" : ""} ${window.NATIVE98 ? "" : "disabled"}> <span>Start in <u>f</u>ull screen</span></label>
+            <div style="margin:6px 0 0 22px">To switch now, right-click the desktop and click Full Screen, or press F11.</div></fieldset>`;
+        $$("input[name=su]", p).forEach((r) => { r.onchange = () => {
+          if (r.value === "normal") Object.assign(su, { logo: true, sound: true, sel: false });
+          else if (r.value === "quick") Object.assign(su, { logo: false, sound: false, sel: false });
+          else su.sel = true;
+          draw();
+        }; });
+        $(".logo", p).onchange = (e) => { su.logo = e.target.checked; su.sel = true; };
+        $(".snd", p).onchange = (e) => { su.sound = e.target.checked; su.sel = true; };
+        $(".full", p).onchange = (e) => { full = e.target.checked; };
+      };
+      draw();
+    },
+  ]);
+  centre(W);
 }
 
 // ------------------------------------------------------------------ the boot logo
@@ -1771,11 +1816,13 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     msgBox("Windows", "Could not load the games: " + esc(e.message), "error");
     return;
   }
-  if (!quiet) { await showBootLogo(3800); await new Promise((r) => setTimeout(r, 500)); }
+  const su = startupSettings();     // System Configuration Utility: the logo and the sound can be left out
+  const logo = !quiet && su.logo;
+  if (logo) { await showBootLogo(3800); await new Promise((r) => setTimeout(r, 500)); }
   setTimeout(() => {
     document.body.classList.add("booted", "hourglass");
     renderDesktop();
-    if (!quiet) sound("the-microsoft-sound");
+    if (!quiet && su.sound) sound("the-microsoft-sound");
     setTimeout(() => document.body.classList.remove("hourglass"), 1500);
     let last = Date.now();
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
@@ -1783,7 +1830,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
-  }, quiet ? 0 : 300);
+  }, logo ? 300 : 0);
 })();
 
 // Screenshot checks: #demo=folder|mycomputer|start|find|props|display|shutdown|thumbs
@@ -1797,6 +1844,7 @@ function demo() {
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
   if (d === "display") showDisplay();
+  if (d === "msconfig") showMsconfig();
   if (d === "shutdown") showShutdown();
   if (d === "gamefolder") openFolder(gameNode(GAMES.find((g) => g.x && g.m) || GAMES[0]));
   if (d === "extras") { const g = GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]; openFolder(extrasNode(g)); }

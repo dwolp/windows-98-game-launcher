@@ -47,6 +47,7 @@ VIEWS = {
     "props":      ("props", 0.8, True),
     "rustprops":  ("rustprops", 1.0, True),
     "display":    ("display", 0.8, True),
+    "msconfig":   ("msconfig", 0.8, True),
     "saver":      ("saver", 1.0, False),     # its preview runs the saver
     "shutdown":   ("shutdown", 0.8, True),
     "notepad":    ("notepad", 1.2, True),

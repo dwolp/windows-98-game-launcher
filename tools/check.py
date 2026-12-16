@@ -74,6 +74,7 @@ VIEWS = {
     "marquee":    ("marquee", 0.5, True),
     "foldersel":  ("foldersel", 1.0, True),
     "clouds":     ("clouds", 0.8, True),
+    "clouds98":   ("clouds98", 0.8, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),
     "pipes":      ("pipes", 1.5, False),

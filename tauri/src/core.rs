@@ -779,6 +779,43 @@ fn image_for(g: &Game) -> Option<String> {
     None
 }
 
+/// Box art made small: fits in size x size, JPEG (PNG when it has see-through parts). Made once and kept in
+/// <home>\thumbs\<size>, named by the picture's path, length and date, so a changed picture is made again.
+/// None: the picture can't be read, or is small already (then the picture itself is sent).
+fn small_image(src: &Path, size: u32) -> Option<(&'static str, Vec<u8>)> {
+    let meta = std::fs::metadata(src).ok()?;
+    let when = meta.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    // FNV-1a: the same name every time, whatever the Rust version
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in format!("{}|{}|{}", pstr(src).to_lowercase(), meta.len(), when).bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    let dir = st().home.join("thumbs").join(size.to_string());
+    for (ext, ctype) in [("jpg", "image/jpeg"), ("png", "image/png")] {
+        if let Ok(b) = std::fs::read(dir.join(format!("{h:016x}.{ext}"))) {
+            return Some((ctype, b));
+        }
+    }
+    let img = image::ImageReader::open(src).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    if img.width() <= size && img.height() <= size {
+        return None;
+    }
+    let small = img.thumbnail(size, size);
+    let mut out = std::io::Cursor::new(Vec::new());
+    let (ext, ctype) = if small.color().has_alpha() {
+        small.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        ("png", "image/png")
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88).encode_image(&small.to_rgb8()).ok()?;
+        ("jpg", "image/jpeg")
+    };
+    let b = out.into_inner();
+    if !st().readonly && std::fs::create_dir_all(&dir).is_ok() {
+        let _ = write_whole(&dir.join(format!("{h:016x}.{ext}")), &b);
+    }
+    Some((ctype, b))
+}
+
 // ------------------------------------------------------------------ recent
 
 fn read_recent() -> Value {
@@ -2213,6 +2250,12 @@ fn get(r: &Req) -> Resp {
         "/img" => {
             let gl = games();
             let Some(p) = gl.get(&qid).and_then(image_for) else { return Resp::empty404() };
+            // s: a smaller copy that fits in s x s (thumbnails, the side panel), so the page doesn't hold full-size box art
+            if let Some(s) = q.get("s").and_then(|s| s.parse::<u32>().ok()) {
+                if let Some((ctype, b)) = small_image(Path::new(&p), if s <= 192 { 192 } else { 512 }) {
+                    return Resp::bytes(ctype, b, true);
+                }
+            }
             return match std::fs::read(&p) {
                 Ok(b) => Resp::bytes(mime(&ext_of(&p)), b, true),
                 Err(_) => Resp::empty404(),

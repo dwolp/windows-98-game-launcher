@@ -16,6 +16,7 @@ quick-xml = "0.37"
 tiny_http = "0.12"
 percent-encoding = "2"
 rand = "0.8"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp"] }
 
 [profile.release]
 opt-level = 3

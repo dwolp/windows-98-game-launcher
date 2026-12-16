@@ -616,7 +616,7 @@ function renderItems(container, items, view, opts) {
       const lw = view === "thumbs" ? 108 : view === "large" ? 71 : 0;
       const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
       if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
-        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="/img?id=${encodeURIComponent(it.g.id)}" alt=""
+        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" src="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
           onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
       } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
         d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div>${lb}`;
@@ -1068,7 +1068,7 @@ function openFolder(node, { explore = false } = {}) {
     if (!it && n.type === "game") {
       const g = n.g;
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
-      if (!OURS.includes(g.c)) h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+      if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
     } else if (!it) {
       if (n.type === "coll") h += `${gamesOf(n.c).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
       h += "Select an item to view its description.";
@@ -1080,7 +1080,7 @@ function openFolder(node, { explore = false } = {}) {
     } else if (it.kind === "game") {
       const g = it.g;
       h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
-      if (!OURS.includes(g.c)) h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+      if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
       h += `<div class="desc"></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         const d = $(".desc", wv);
@@ -1470,7 +1470,7 @@ function showProps(g) {
         <div class="field notes" style="height:250px;flex:1;overflow:auto;white-space:pre-wrap;user-select:text;padding:4px">Loading...</div></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         $(".notes", p).textContent = info.notes || "(No description.)";
-        if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
+        if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}&s=512" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
       }).catch((e) => { $(".notes", p).textContent = e.message; });
     },
     ...(rt ? [rustTab(g, W)] : []),

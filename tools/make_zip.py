@@ -70,6 +70,7 @@ Setting it up on a new computer
 
 Your settings (collections, wallpaper, favorites, play times...) are kept in this folder
 (settings.json, recent.json, plays.json, webview\\), so the folder can be moved as a whole.
+thumbs\\ holds small copies of the box art, made as they're needed; it can be deleted.
 """
 
 

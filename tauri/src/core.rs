@@ -2052,6 +2052,15 @@ fn post(r: &Req) -> Resp {
             if let Some(conf) = gl.get(&id).and_then(own_profile) {
                 let _ = set_conf_exit(&conf, close_on_exit());
             }
+            // eXo's games can carry the hooks of an eXo + Rust-DOS kit (put there by another desktop, or
+            // its bats). Without Rust-DOS here, the kit is told to send them eXo's way, as Shift does.
+            if gl.get(&id).is_some_and(|g| KEYS.contains(&g.c.as_str())) {
+                if kit_ok() {
+                    std::env::remove_var("EXOKIT_EXOWAY");
+                } else {
+                    std::env::set_var("EXOKIT_EXOWAY", "1");
+                }
+            }
             // Like a double-click in Explorer, started in the program's own folder.
             win::allow_foreground();
             let pc = gl.get(&id).is_some_and(|g| g.c == "pc");

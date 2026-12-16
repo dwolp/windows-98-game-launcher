@@ -157,6 +157,29 @@ async function setupGame(id) {
   catch (e) { msgBox("Error", esc(e.message), "error"); }
 }
 const isExo = (g) => !OURS.includes(g.c);
+// Uninstall: what eXo's setup does, without its questions. The game's unzipped folder goes; an eXoDOS
+// game's saves and settings can be kept in eXoDOS\!save first (eXo's install offers them back).
+async function uninstallGame(g, done) {
+  let info;
+  try { info = await api("/api/uninstall?id=" + encodeURIComponent(g.id)); }
+  catch (e) { return msgBox("Uninstall", esc(e.message), "error"); }
+  const W = dialog("Confirm Uninstall", `<div class="msg">${img("question", 32)}<div class="t">
+      Are you sure you want to remove '${esc(g.t)}' and all of its components?
+      <div style="margin-top:8px">The folder ${esc(info.dir)} is deleted, as eXo's uninstall does.</div>
+      ${info.canBackup ? `<label class="wizopt"><input type="checkbox" class="bk" checked><span>Keep my saves and settings for this game (in eXoDOS\\!save${info.hasSave ? ", in place of the ones kept before" : ""}). Installing it again offers them back.</span></label>` : ""}
+    </div></div>`, [["&Yes", async () => {
+      if (DEMO) return;      // screenshot checks never remove anything
+      const backup = !!$(".bk", W.body)?.checked;
+      document.body.classList.add("hourglass");
+      try { await api("/api/uninstall", { id: g.id, backup }); sound("recycle"); }
+      catch (e) { msgBox("Uninstall", esc(e.message).replace(/\n/g, "<br>"), "error"); }
+      document.body.classList.remove("hourglass");
+      await loadGames().then(() => refreshAll()).catch(() => {});
+      [...WINS].find((w) => w.addRemove)?.refresh?.();
+      done?.();
+    }], ["&No", null, true]], { w: 420 });
+  sound("default");
+}
 // What a double-click does: the menu's bold item
 const openGame = (g) => (g.i || !isExo(g) ? launch(g.id) : setupGame(g.id));
 function gameOpenItems(g) {
@@ -165,7 +188,8 @@ function gameOpenItems(g) {
   return [{ label: "&Open", bold: true, action: () => launch(g.id) },
     // with Rust-DOS: this start in Rust-DOS, or eXo's way, whatever the games lists say
     ...(RUSTDOS_OK && KIT_OK ? [{ label: "Play in &Rust-DOS", action: () => launch(g.id, "rustdos") }, { label: "Play &eXo's Way", action: () => launch(g.id, "exo") }] : []),
-    { label: "&Uninstall or Configure...", action: () => setupGame(g.id) }];
+    { label: "Con&figure...", action: () => setupGame(g.id) },
+    { label: "U&ninstall...", action: () => uninstallGame(g) }];
 }
 
 // root = My Games; mycomputer; coll; recent; bin; control
@@ -224,7 +248,7 @@ function folderItems(n) {
     case "played": return playedGames().map((g) => ({ kind: "game", g }));
     case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
     case "control": return [{ kind: "applet", name: "Add/Remove Programs", icon: "addremove", open: () => showAddRemove(),
-      desc: "Removes eXo games you've installed (with eXo's own setup), or installs a game of your own." },
+      desc: "Removes eXo games you've installed, or installs a game of your own." },
       { kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
       { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
@@ -2427,6 +2451,7 @@ function demo() {
   if (d === "welcome") showWelcome();
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
+  if (d === "uninstall") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) uninstallGame(g); }
   if (d === "gamemenu") {    // a game's right-click menu (Play in Rust-DOS / Play eXo's Way)
     const W = openFolder(child(ROOT, { type: "coll", c: "w9x" }));
     setTimeout(() => {
@@ -2875,7 +2900,7 @@ function showAddRemove() {
     p.innerHTML = `<div class="msg" style="padding:2px 0 0">${img("addremove", 32)}<div class="t" style="padding-top:0">To install a new game from its CD images or folder, click Install.</div></div>
       <div class="setbtns" style="margin-top:4px">${btnHtml("&Install...", "inst")}</div>
       <div class="etched" style="margin:10px 0"></div>
-      <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game or to change its settings, select it from the list and click Add/Remove.</div></div>
+      <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game, select it from the list and click Add/Remove.</div></div>
       <div class="listbox sunken arlist" style="height:180px;margin-top:8px" tabindex="0"></div>
       <div class="setbtns">${btnHtml("Add/&Remove...", "rem")}</div>`;
     const box = $(".arlist", p), rem = $(".rem", p);
@@ -2897,7 +2922,7 @@ function showAddRemove() {
     };
     W.refresh = fill;
     fill();
-    rem.onclick = () => { if (sel >= 0) setupGame(list[sel].id); };
+    rem.onclick = () => { if (sel >= 0) uninstallGame(list[sel]); };
     $(".inst", p).onclick = () => addGameWizard({}, () => {});
   }]);
   centre(W);

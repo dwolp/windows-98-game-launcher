@@ -582,24 +582,100 @@ fn is_ours(g: &Game) -> bool {
 
 /// eXo unpacks a game beside its !win9x / !dos / !win3x folder:
 /// eXo/eXoDOS/!dos/jinxter/x.bat -> eXo/eXoDOS/jinxter (the kit checks the same).
+/// Where eXo unzips an eXo game: its launch folder without the !dos / !win9x / !win3x part
+/// (eXoDOS\!dos\Foo -> eXoDOS\Foo, eXoWin9x\!win9x\1995\Foo -> eXoWin9x\1995\Foo).
+fn install_dir(g: &Game) -> Option<PathBuf> {
+    let par = parent(&g.app);
+    let parts: Vec<&str> = par.split('\\').collect();
+    let i = parts.iter().position(|p| p.starts_with('!'))?;
+    let mut rest: Vec<&str> = parts.clone();
+    rest.remove(i);
+    let mut p = rest.join("\\");
+    if p.len() == 2 && p.ends_with(':') {
+        p.push('\\');
+    }
+    Some(PathBuf::from(p))
+}
+
 fn installed(g: &Game) -> bool {
     if is_ours(g) {
         return true;
     }
-    let par = parent(&g.app);
-    let parts: Vec<&str> = par.split('\\').collect();
-    for (i, part) in parts.iter().enumerate() {
-        if part.starts_with('!') {
-            let mut rest: Vec<&str> = parts.clone();
-            rest.remove(i);
-            let mut p = rest.join("\\");
-            if p.len() == 2 && p.ends_with(':') {
-                p.push('\\');
+    install_dir(g).is_some_and(|d| d.is_dir()) // None: eXo's own menu entries (eXoDOS, eXoWin9x), not games
+}
+
+/// Uninstall the way eXo's Install.bat does, without its questions: delete the game's unzipped folder.
+/// For eXoDOS games eXo can first keep the saves and settings, the files changed since the game's zip,
+/// in eXoDOS\!save\<game>.zip (its install offers them back); backup does that with eXo's zip2.
+/// Returns the folder, and the save zip when there is one.
+fn uninstall_info(g: &Game) -> Result<(PathBuf, Option<(PathBuf, PathBuf)>), String> {
+    if is_ours(g) || !KEYS.contains(&g.c.as_str()) {
+        return Err(format!("{} isn't an eXo game.", g.t));
+    }
+    let dir = install_dir(g).filter(|d| d.is_dir()).ok_or_else(|| format!("{} isn't installed.", g.t))?;
+    // only ever a game's own folder: eXo\eXoDOS\<game>, eXo\eXoWin3x\<game>, eXo\eXoWin9x\<year>\<game>
+    let coll_dir = match g.c.as_str() {
+        "dos" => "eXoDOS",
+        "w3x" => "eXoWin3x",
+        _ => "eXoWin9x",
+    };
+    let depth = if g.c == "w9x" { 2 } else { 1 };
+    let mut up = dir.clone();
+    for _ in 0..depth {
+        up = up.parent().map(Path::to_path_buf).unwrap_or_default();
+    }
+    let name = name_of(&dir);
+    if !name_of(&up).eq_ignore_ascii_case(coll_dir) || name.is_empty() || name.starts_with('!') || name.contains("..") {
+        return Err(format!("{} isn't where eXo puts {} games, so it's left alone.", pstr(&dir), coll_dir));
+    }
+    let save = if g.c == "dos" {
+        let game_name = stem_of(Path::new(&g.app));
+        let zip = up.join(format!("{game_name}.zip"));
+        zip.is_file().then(|| (zip, up.join("!save").join(format!("{game_name}.zip"))))
+    } else {
+        None
+    };
+    Ok((dir, save))
+}
+
+fn uninstall(g: &Game, backup: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let (dir, save) = uninstall_info(g)?;
+    let coll = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    if backup {
+        if let Some((zip, out)) = &save {
+            // as eXo's install.bat: from eXo\eXoDOS, zip2 --dif <game zip> -r .\<folder> --out !save\<game zip>
+            let zip2 = coll.parent().map(|e| e.join("util").join("zip2.exe")).unwrap_or_default();
+            if !zip2.is_file() {
+                return Err(format!("eXo's zip2.exe isn't in {}, so the saves couldn't be kept. Nothing was removed.", pstr(zip2.parent().unwrap_or(Path::new("")))));
             }
-            return Path::new(&p).is_dir();
+            let _ = std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")));
+            let r = std::process::Command::new(&zip2)
+                .arg("--dif")
+                .arg(zip)
+                .arg("-r")
+                .arg(format!(".\\{}", name_of(&dir)))
+                .arg("--out")
+                .arg(out)
+                .current_dir(&coll)
+                .creation_flags(0x0800_0000)
+                .output()
+                .map_err(|e| format!("Couldn't run eXo's zip2: {e}. Nothing was removed."))?;
+            // zip's 12 = "nothing to do": no file changed since the zip, so nothing to keep
+            if !r.status.success() && r.status.code() != Some(12) {
+                return Err(format!("Keeping the saves failed, so nothing was removed:\n{}", tail(&String::from_utf8_lossy(&r.stdout), 600)));
+            }
         }
     }
-    false // eXo's own menu entries (eXoDOS, eXoWin9x), not games
+    // rd /q /s, as eXo does
+    let _ = std::process::Command::new("cmd")
+        .raw_arg(format!("/c rd /q /s \"{}\"", pstr(&dir)))
+        .creation_flags(0x0800_0000)
+        .status();
+    if dir.exists() {
+        return Err(format!("Some of {} couldn't be removed (a file may be in use).", pstr(&dir)));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- box art
@@ -2068,6 +2144,15 @@ fn get(r: &Req) -> Resp {
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
             return Resp::json(200, json!({"notes": g.notes, "img": image_for(g).is_some(), "app": g.app}));
         }
+        "/api/uninstall" => {
+            let gl = games();
+            let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
+            return match uninstall_info(g) {
+                Ok((dir, save)) => Resp::json(200, json!({"dir": pstr(&dir), "canBackup": save.is_some(),
+                    "hasSave": save.as_ref().is_some_and(|(_, out)| out.is_file())})),
+                Err(e) => Resp::err(400, e),
+            };
+        }
         "/api/runs" => {
             let gl = games();
             let Some(g) = gl.get(&qid).filter(|g| !is_ours(g)) else { return Resp::err(404, "not an eXo game") };
@@ -2244,6 +2329,14 @@ fn post(r: &Req) -> Resp {
                 add_recent(&id);
             }
             Resp::json(200, json!({"ok": true, "recent": read_recent()}))
+        }
+        "/api/uninstall" => {
+            let Some(g) = gl.get(&id) else { return Resp::err(404, "unknown game") };
+            let backup = data.get("backup").and_then(Value::as_bool).unwrap_or(false);
+            match uninstall(g, backup) {
+                Ok(()) => Resp::json(200, json!({"ok": true})),
+                Err(e) => Resp::err(500, e),
+            }
         }
         "/api/setup" => {
             let Some(g) = gl.get(&id) else { return Resp::err(404, "unknown game") };

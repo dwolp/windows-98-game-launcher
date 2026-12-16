@@ -990,7 +990,7 @@ fn runs_in(g: &Game) -> &'static str {
     if !installed(g) {
         return "";
     }
-    if g.c == "dos" && exodos_in_dosbox() {
+    if coll_exo_way(&g.c) {
         return "exo";
     }
     let k = kit_state(g);
@@ -1150,7 +1150,7 @@ fn setup_info() -> Value {
         cs.push(json!({
             "key": key, "name": root.as_ref().map(|r| coll_name(key, r)).unwrap_or_else(|| coll_default_name(key).into()),
             "root": root.as_ref().map(|r| pstr(r)).unwrap_or_default(), "found": xml.is_some_and(|x| x.is_file()),
-            "hidden": hid.contains(key), "games": gs.len(), "installed": gs.iter().filter(|g| installed(g)).count()}));
+            "hidden": hid.contains(key), "exoWay": coll_exo_way(key), "games": gs.len(), "installed": gs.iter().filter(|g| installed(g)).count()}));
     }
     let mut own = vec![];
     for g in &gl.games {
@@ -1313,9 +1313,13 @@ fn detect_collection(path: &str) -> Vec<Value> {
 /// Set name=value in kit.ini, keeping its comments, BOM and line ends.
 /// kit.ini closeonexit= (default true): Rust-DOS closes when the game ends, not at the DOS prompt.
 /// The kit applies it to eXo games; the desktop to the games added with Games Setup.
-/// kit.ini exodosin=dosbox: every eXoDOS game starts eXo's way (the kit's hook steps aside).
-fn exodos_in_dosbox() -> bool {
-    kit_ini().get("exodosin").is_some_and(|v| v.eq_ignore_ascii_case("dosbox"))
+/// kit.ini exoin= / exodosin= / exowin3xin= = exo: all that collection's games start eXo's way (the
+/// kit's hooks step aside); rustdos (or nothing): its games list decides. "dosbox" is the old word.
+fn coll_way_key(key: &str) -> String {
+    format!("{}in", kit_key(key))
+}
+fn coll_exo_way(key: &str) -> bool {
+    KEYS.contains(&key) && kit_ini().get(&coll_way_key(key)).is_some_and(|v| v.eq_ignore_ascii_case("exo") || v.eq_ignore_ascii_case("dosbox"))
 }
 
 fn close_on_exit() -> bool {
@@ -1982,7 +1986,7 @@ fn get(r: &Req) -> Resp {
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "exodosDosbox": exodos_in_dosbox(), "plays": read_plays(),
+                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays(),
                                           "kitOk": kit_ok(), "rustdosOk": rustdos().join("rust-dos.exe").is_file(), "applying": st().apply.lock().unwrap().0,
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
@@ -2082,9 +2086,19 @@ fn post(r: &Req) -> Resp {
         }
         "/api/detect" => Some(Ok(json!({"found": detect_collection(s(&data, "path"))}))),
         "/api/scan" => Some(scan_game(s(&data, "path"))),
-        "/api/collection" => Some(match data.get("hide").filter(|h| !h.is_null()) {
-            Some(h) => hide_collection(s(&data, "key"), h.as_bool().unwrap_or(false)),
-            None => set_collection(s(&data, "key"), s(&data, "root")),
+        "/api/collection" => Some(if let Some(v) = data.get("exoWay").and_then(Value::as_bool) {
+            // Games Setup > Collections: the whole collection eXo's way, or in Rust-DOS (its games list)
+            let key = s(&data, "key");
+            if !KEYS.contains(&key) {
+                Err(format!("'{key}'"))
+            } else {
+                edit_kit_ini(&coll_way_key(key), if v { "exo" } else { "rustdos" }).map_err(|e| e.to_string()).map(|_| reload_games())
+            }
+        } else {
+            match data.get("hide").filter(|h| !h.is_null()) {
+                Some(h) => hide_collection(s(&data, "key"), h.as_bool().unwrap_or(false)),
+                None => set_collection(s(&data, "key"), s(&data, "root")),
+            }
         }
         .map(|_| setup_info())),
         "/api/folder" => Some(set_folder(s(&data, "kind"), s(&data, "path")).map(|_| setup_info())),
@@ -2259,12 +2273,6 @@ fn post(r: &Req) -> Resp {
                 if let Err(e) = edit_kit_ini("closeonexit", if v { "true" } else { "false" }) {
                     return Resp::err(500, e.to_string());
                 }
-            }
-            if let Some(v) = data.get("exodosDosbox").and_then(Value::as_bool) {
-                if let Err(e) = edit_kit_ini("exodosin", if v { "dosbox" } else { "rustdos" }) {
-                    return Resp::err(500, e.to_string());
-                }
-                reload_games();     // "plays in" changes for every installed eXoDOS game
             }
             Resp::json(200, json!({"ok": true}))
         }

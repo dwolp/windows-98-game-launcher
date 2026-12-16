@@ -83,7 +83,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk;
   $("#qrust")?.classList.toggle("gone", !RUSTDOS_OK);
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
@@ -1928,7 +1928,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false, KIT_OK = false, RUSTDOS_OK = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, KIT_OK = false, RUSTDOS_OK = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -1987,7 +1987,7 @@ function rustTab(g, W) {
 const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
 function showMsconfig() {
   const su = startupSettings();
-  let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT, dosbox = EXODOS_DOSBOX;
+  let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT;
   const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
   const apply = () => {
     store.set("startup", su);
@@ -1997,9 +1997,6 @@ function showMsconfig() {
       api("/api/prefs", { stepAside: aside }).then(() => { STEP_ASIDE = aside; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
     if (close !== CLOSE_ON_EXIT)
       api("/api/prefs", { closeOnExit: close }).then(() => { CLOSE_ON_EXIT = close; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
-    if (dosbox !== EXODOS_DOSBOX)
-      api("/api/prefs", { exodosDosbox: dosbox }).then(() => loadGames()).then(() => refreshAll())
-        .catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
   };
   tabbed(W, ["General", "Games"], [
     (p) => {
@@ -2036,16 +2033,12 @@ function showMsconfig() {
           <label style="display:block"><input type="checkbox" class="aside" ${aside ? "checked" : ""}> <span><u>M</u>inimize this desktop</span></label>
           <div style="margin:6px 0 0 22px">It comes back when the game closes. This also goes for eXo's setup and for files opened with Windows (manuals, extras).
             Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>
-        ${KIT_OK ? "" : `<div class="hint" style="margin-top:8px">The two below are for Rust-DOS. To use it, show where it is in Control Panel > Games Setup > Folders.</div>`}
+        ${KIT_OK ? "" : `<div class="hint" style="margin-top:8px">The one below is for Rust-DOS. To use it, show where it is in Control Panel > Games Setup > Folders.</div>`}
         <fieldset style="margin-top:8px"><legend>When a game ends</legend>
           <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""} ${KIT_OK ? "" : "disabled"}> <span><u>C</u>lose Rust-DOS</span></label>
           <div style="margin:6px 0 0 22px">Without it, Rust-DOS stays open at the DOS prompt. This goes for Rust-DOS games
             (eXo's and the ones added with Games Setup) from the next time each one starts.</div></fieldset>
-        <fieldset style="margin-top:8px"><legend>eXoDOS</legend>
-          <label style="display:block"><input type="checkbox" class="dosbox" ${dosbox ? "checked" : ""} ${KIT_OK ? "" : "disabled"}> <span>Play all eXoDOS games in eXo's <u>D</u>OSBox</span></label>
-          <div style="margin:6px 0 0 22px">The way eXo starts them, not in Rust-DOS. Turn it off again to go back to Rust-DOS;
-            the games' Rust-DOS profiles are kept. Holding Shift when a game starts does this for one game.</div></fieldset>`;
-      $(".dosbox", p).onchange = (e) => { dosbox = e.target.checked; };
+        <div style="margin-top:10px">Where each eXo collection plays: Control Panel > Games Setup > Collections.</div>`;
       $(".aside", p).onchange = (e) => { aside = e.target.checked; };
       $(".close", p).onchange = (e) => { close = e.target.checked; };
     },
@@ -2547,10 +2540,24 @@ async function showGamesSetup(tab = 0) {
   const collections = (p) => {
     p.insertAdjacentHTML("beforeend", `<div>The eXo collections on this computer.${info.kitOk ? " Games Setup tells the eXo + Rust-DOS kit where they are too." : ""}</div>`);
     const list = pickList(p, info.collections.filter((c) => c.root).map((c) => ({ icon: COLL_ICON[c.key], name: c.name,
-      sub: `${c.root} (${!c.found ? "not found" : c.hidden ? "hidden" : `${fmtN(c.games)} games, ${fmtN(c.installed)} installed`})` })),
-      (i) => { const c = info.collections.filter((c) => c.root)[i]; $(".hide span", p).innerHTML = c.hidden ? "<u>S</u>how" : "<u>H</u>ide"; $(".hide", p).disabled = false; });
-    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("&Add...", "add")}${btnHtml("&Hide", "hide")}</div>`);
+      sub: `${c.root} (${!c.found ? "not found" : c.hidden ? "hidden" : `${fmtN(c.games)} games, ${fmtN(c.installed)} installed`})` +
+        (info.kitOk ? (c.exoWay ? " - plays eXo's way" : " - plays in Rust-DOS") : "") })),
+      (i) => {
+        const c = info.collections.filter((c) => c.root)[i];
+        $(".hide span", p).innerHTML = c.hidden ? "<u>S</u>how" : "<u>H</u>ide"; $(".hide", p).disabled = false;
+        $(".way span", p).innerHTML = c.exoWay ? "Play in <u>R</u>ust-DOS" : "Play <u>e</u>Xo's Way"; $(".way", p).disabled = false;
+      });
+    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("&Add...", "add")}${btnHtml("&Hide", "hide")}${info.kitOk ? btnHtml("Play &eXo's Way", "way") : ""}</div>` +
+      (info.kitOk ? `<div class="sub">In Rust-DOS, a collection's games play there when its games list in the eXo + Rust-DOS kit has them; eXo's way, all of them start as eXo starts them. Right-click a game to play it the other way once.</div>` : ""));
     $(".hide", p).disabled = true;
+    if (info.kitOk) {
+      $(".way", p).disabled = true;
+      $(".way", p).onclick = async () => {
+        const c = info.collections.filter((c) => c.root)[list.sel];
+        const r = await setupCall("/api/collection", { key: c.key, exoWay: !c.exoWay });
+        if (r) { redraw(r); afterSetupChange(); }
+      };
+    }
     $(".hide", p).onclick = async () => {
       const c = info.collections.filter((c) => c.root)[list.sel];
       const r = await setupCall("/api/collection", { key: c.key, hide: !c.hidden });

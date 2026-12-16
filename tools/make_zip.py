@@ -34,8 +34,11 @@ KIT_INI = """# eXo + Rust-DOS kit settings
 # exowin3x=
 # Close Rust-DOS when the game ends (true), or stay at the DOS prompt (false).
 closeonexit=true
-# Where eXoDOS games play: rustdos (the games in dos-games.txt in Rust-DOS) or dosbox (all of them eXo's way).
+# Where each collection's games play: rustdos (the games in its games list play in Rust-DOS)
+# or exo (all of them eXo's way). Windows 98 SE's Games Setup > Collections changes these.
+exoin=rustdos
 exodosin=rustdos
+exowin3xin=rustdos
 """
 
 README = """Windows 98 SE - a Windows 98 desktop for the eXo collections

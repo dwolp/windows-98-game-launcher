@@ -871,7 +871,11 @@ function openMenu(items, x, y, opts = {}, level = 0, fromRow = null) {
       r.classList.add("hi");
       clearTimeout(timer);
       if (menuStack[level + 1]?.fromRow === r) return;
-      timer = setTimeout(() => (it.sub && !it.disabled ? openSub() : closeMenus(level + 1)), 300);
+      timer = setTimeout(() => {
+        // the mouse may have gone on to another branch, and this menu closed, in the meantime
+        if (!r.isConnected || !r.classList.contains("hi")) return;
+        it.sub && !it.disabled ? openSub() : closeMenus(level + 1);
+      }, 300);
     };
     r.onmousedown = (e) => e.stopPropagation();
     r.onclick = () => {

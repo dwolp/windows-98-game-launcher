@@ -1299,13 +1299,15 @@ function goodbye(what) {
 }
 
 // Display Properties: Background, Appearance, Settings (screen area)
-const WALLPAPERS = ["(None)", "Black Thatch", "Blue Rivets", "Bubbles", "Carved Stone", "Circles", "Houndstooth", "Pinstripe", "Setup", "Straw Mat", "Tiles", "Triangles", "Waves"];
+const WALLPAPERS = ["(None)", "Black Thatch", "Blue Rivets", "Bubbles", "Carved Stone", "Circles", "Clouds", "Houndstooth", "Pinstripe", "Setup", "Straw Mat", "Tiles", "Triangles", "Waves"];
+// Wallpapers that aren't .bmp files: Clouds is Windows 95's, from the user's own copy (2026-12-16)
+const WALL_EXT = { Clouds: "jpg" };
 const COLORS = [["Teal", "#008080"], ["Black", "#000000"], ["Navy", "#000080"], ["Dark Gray", "#808080"], ["Maroon", "#800000"],
   ["Green", "#008000"], ["Purple", "#800080"], ["Olive", "#808000"], ["Slate Blue", "#3a6ea5"]];
 const deskSettings = () => ({ color: "#008080", wall: "(None)", mode: "tile", ...store.get("desk", {}) });
 function wallCss(d, scale = 1) {
   if (!d.wall || d.wall === "(None)") return "background-image:none";
-  return `background-image:url('${W98}wallpaper/${d.wall}.bmp');background-repeat:${d.mode === "tile" ? "repeat" : "no-repeat"};` +
+  return `background-image:url('${W98}wallpaper/${d.wall}.${WALL_EXT[d.wall] || "bmp"}');background-repeat:${d.mode === "tile" ? "repeat" : "no-repeat"};` +
     `background-position:${d.mode === "tile" ? "0 0" : "center"};background-size:${d.mode === "stretch" ? "100% 100%" : scale === 1 ? "auto" : "var(--wsz)"}`;
 }
 function applyDesk() {
@@ -2256,6 +2258,7 @@ function demo() {
       dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 160, clientY: r.top + 150 }));
     }, 300);
   }
+  if (d === "clouds") { store.set("desk", { color: "#008080", wall: "Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {

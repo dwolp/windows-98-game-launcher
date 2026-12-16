@@ -1446,7 +1446,7 @@ function emptyBin(ids) {
 const GRID = { w: 75, h: 75, x: 2, y: 2 };
 function renderDesktop() {
   const d = $("#desktop");
-  const selId = $(".dicon.sel", d)?.dataset.id;
+  const selIds = new Set($$(".dicon.sel", d).map((x) => x.dataset.id)), focusId = $(".dicon.focus", d)?.dataset.id;
   d.innerHTML = "";
   const binFull = store.get("bin", []).length > 0;
   const icons = [
@@ -1474,38 +1474,52 @@ function renderDesktop() {
     const e = el("div", "dicon", `${icw(ic.icon, 32, !!ic.game)}<span class="lb"><span class="short">${esc(ic.name)}</span><span class="full">${esc(ic.name)}</span></span>`);
     e.dataset.id = ic.id;
     e.style.left = pos[ic.id][0] + "px"; e.style.top = pos[ic.id][1] + "px";
-    if (ic.id === selId) e.classList.add("sel", "focus");
-    const pick = () => {
-      $$(".dicon", d).forEach((x) => x.classList.remove("sel", "focus"));
-      e.classList.add("sel", "focus");
-      d.focus();
-    };
+    if (selIds.has(ic.id)) e.classList.add("sel");
+    if (ic.id === focusId) e.classList.add("focus");
     e.onmousedown = (ev) => {
-      ev.stopPropagation(); closeMenus(); pick();
+      ev.stopPropagation(); closeMenus(); d.focus();
+      if (ev.ctrlKey && ev.button === 0) { e.classList.toggle("sel"); focusIcon(e); return; }   // Ctrl+click: add or take away
+      const wasSel = e.classList.contains("sel");
+      if (!wasSel) selectOnly(e); else focusIcon(e);
       if (ev.button !== 0) return;
-      const sx = ev.clientX, sy = ev.clientY, ox = parseInt(e.style.left), oy = parseInt(e.style.top);
+      // dragging moves all the selected icons
+      const sx = ev.clientX, sy = ev.clientY;
+      const group = $$(".dicon.sel", d).map((x) => ({ x, ox: parseInt(x.style.left), oy: parseInt(x.style.top) }));
       let moving = false;
       const mv = (m) => {
         if (!moving && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return;
         moving = true;
-        e.style.left = ox + m.clientX - sx + "px"; e.style.top = oy + m.clientY - sy + "px";
+        for (const g of group) { g.x.style.left = g.ox + m.clientX - sx + "px"; g.x.style.top = g.oy + m.clientY - sy + "px"; }
       };
       const up = (m) => {
         removeEventListener("mousemove", mv); removeEventListener("mouseup", up);
-        if (!moving) return;
+        if (!moving) { if (wasSel) selectOnly(e); return; }   // a click on one of several selected: just that one
+        const ids = group.map((g) => g.x.dataset.id);
         const br = $(`.dicon[data-id="bin"]`, d).getBoundingClientRect();
-        if (ic.game && m.clientX >= br.left && m.clientX <= br.right && m.clientY >= br.top && m.clientY <= br.bottom) { binShortcut(ic.game.id); return; }
+        const games = ids.map((id) => icons.find((i) => i.id === id)?.game).filter(Boolean);
+        if (!ids.includes("bin") && games.length && m.clientX >= br.left && m.clientX <= br.right && m.clientY >= br.top && m.clientY <= br.bottom) {
+          for (const g of games) binShortcut(g.id);
+          return;
+        }
         const p = store.get("pos", {});
-        p[ic.id] = [Math.max(0, parseInt(e.style.left)), Math.max(0, parseInt(e.style.top))];
+        for (const g of group) p[g.x.dataset.id] = [Math.max(0, parseInt(g.x.style.left)), Math.max(0, parseInt(g.x.style.top))];
         store.set("pos", p);
       };
       addEventListener("mousemove", mv); addEventListener("mouseup", up);
     };
     e.ondblclick = ic.open;
     e.oncontextmenu = (ev) => {
-      ev.preventDefault(); ev.stopPropagation(); closeMenus(); pick();
+      ev.preventDefault(); ev.stopPropagation(); closeMenus(); d.focus();
+      if (!e.classList.contains("sel")) selectOnly(e); else focusIcon(e);
+      const many = selectedIcons();
       let menu;
-      if (ic.bin) menu = [{ label: "&Open", bold: true, action: ic.open }, { label: "E&xplore", action: ic.open }, { sep: true },
+      if (many.length > 1) {
+        const games = many.filter((i) => i.game);
+        menu = [{ label: "&Open", bold: true, action: () => many.forEach((i) => i.open()) }, { sep: true },
+          { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true }, { sep: true },
+          { label: "&Delete", disabled: !games.length, action: () => games.forEach((i) => binShortcut(i.game.id)) }, { sep: true },
+          { label: "P&roperties", disabled: true }];
+      } else if (ic.bin) menu = [{ label: "&Open", bold: true, action: ic.open }, { label: "E&xplore", action: ic.open }, { sep: true },
         { label: "Empty Recycle &Bin", disabled: !binFull, action: () => emptyBin() }, { sep: true }, { label: "P&roperties", disabled: true }];
       else if (ic.game) menu = [...gameOpenItems(ic.game), { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
         { sep: true }, { label: "Create &Shortcut", disabled: true }, { label: "&Delete", action: () => binShortcut(ic.game.id) }, { label: "Rena&me", disabled: true },
@@ -1518,13 +1532,44 @@ function renderDesktop() {
     shortenLabel($(".short", e), ic.name);
   }
   store.set("pos", pos);
-  d.onmousedown = () => { $$(".dicon", d).forEach((x) => x.classList.remove("sel", "focus")); d.focus(); };
+  function selectOnly(e) { $$(".dicon", d).forEach((x) => x.classList.remove("sel")); e.classList.add("sel"); focusIcon(e); }
+  function focusIcon(e) { $$(".dicon", d).forEach((x) => x.classList.remove("focus")); e.classList.add("focus"); }
+  function selectedIcons() { return $$(".dicon.sel", d).map((x) => icons.find((i) => i.id === x.dataset.id)).filter(Boolean); }
+  // A drag on the desktop draws the selection box; the icons it touches are selected (Ctrl: added)
+  d.onmousedown = (ev) => {
+    if (ev.target !== d) return;
+    d.focus();
+    if (!ev.ctrlKey) $$(".dicon", d).forEach((x) => x.classList.remove("sel", "focus"));
+    if (ev.button !== 0) return;
+    const before = new Set($$(".dicon.sel", d));
+    const sx = ev.clientX, sy = ev.clientY;
+    let box = null;
+    const mv = (m) => {
+      if (!box) {
+        if (Math.hypot(m.clientX - sx, m.clientY - sy) < 3) return;
+        box = el("div", "marquee");
+        d.appendChild(box);
+      }
+      const r0 = d.getBoundingClientRect();
+      const x0 = Math.max(r0.left, Math.min(sx, m.clientX)), x1 = Math.min(r0.right - 1, Math.max(sx, m.clientX));
+      const y0 = Math.max(r0.top, Math.min(sy, m.clientY)), y1 = Math.min(r0.bottom - 1, Math.max(sy, m.clientY));
+      Object.assign(box.style, { left: x0 - r0.left + "px", top: y0 - r0.top + "px", width: Math.max(0, x1 - x0) + "px", height: Math.max(0, y1 - y0) + "px" });
+      for (const x of $$(".dicon", d)) {
+        // the icon and its label, not the empty sides of the label's column
+        const parts = [$(".icw", x), ...$$(".lb > span", x).filter((sp) => sp.offsetWidth)].map((p) => p.getBoundingClientRect());
+        const hit = parts.some((r) => r.right >= x0 && r.left <= x1 && r.bottom >= y0 && r.top <= y1);
+        x.classList.toggle("sel", before.has(x) !== hit);
+      }
+    };
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); box?.remove(); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
   d.onkeydown = (ev) => {
-    const s = $(".dicon.sel", d);
-    if (!s) return;
-    const ic = icons.find((i) => i.id === s.dataset.id);
-    if (ev.key === "Enter") ic.open();
-    if (ev.key === "Delete" && ic.game) binShortcut(ic.game.id);
+    if (ev.key === "a" && ev.ctrlKey) { ev.preventDefault(); $$(".dicon", d).forEach((x) => x.classList.add("sel")); return; }
+    const many = selectedIcons();
+    if (!many.length) return;
+    if (ev.key === "Enter") many.forEach((i) => i.open());
+    if (ev.key === "Delete") many.filter((i) => i.game).forEach((i) => binShortcut(i.game.id));
   };
   d.oncontextmenu = (ev) => {
     ev.preventDefault();
@@ -2096,6 +2141,11 @@ function demo() {
   if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "pcgames") openFolder(child(ROOT, { type: "coll", c: "pc" }));
+  if (d === "marquee") {
+    const dk = $("#desktop"), r = dk.getBoundingClientRect();
+    dk.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.left + 140, clientY: r.top + 260 }));
+    dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 20, clientY: r.top + 100 }));
+  }
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {

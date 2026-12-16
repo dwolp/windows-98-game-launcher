@@ -56,9 +56,12 @@ body:not(.booted) #desktop { visibility: hidden; }
 .dicon .lb > span { padding: 0 2px 1px; background: var(--desk, #008080); display: block; }
 .dicon .lb .full { display: none; }
 .dicon.sel { z-index: 1; }
-.dicon.sel .lb .short { display: none; }
-.dicon.sel .lb .full { display: block; background: #000080; }
-.dicon.sel.focus .lb .full { outline: 1px dotted #ff0; outline-offset: -1px; }
+.dicon.sel .lb .short { background: #000080; }
+/* the focused one shows its whole name; with several selected, the others keep theirs short */
+.dicon.sel.focus .lb .short { display: none; }
+.dicon.sel.focus .lb .full { display: block; background: #000080; outline: 1px dotted #ff0; outline-offset: -1px; }
+/* the selection box: a dotted line that inverts what's under it, as Windows 98 drew it */
+.marquee { position: absolute; z-index: 2; pointer-events: none; border: 1px dotted #fff; mix-blend-mode: difference; box-sizing: border-box; }
 .icw { position: relative; display: inline-block; line-height: 0; flex: none; }
 .icw .ov { position: absolute; left: 0; bottom: 0; }
 .sel > .icw::after, .sel .icw::after {

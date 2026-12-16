@@ -188,7 +188,27 @@ body:not(.booted) #taskbar { display: none; }
 .combo { flex: 1; height: 22px; display: flex; align-items: center; gap: 3px; padding: 2px 2px 2px 4px; white-space: nowrap; overflow: hidden; }
 .combo .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .combo .ddb { width: 16px; height: 18px; min-width: 0; padding: 0; font: 9px "Marlett 98"; display: flex; align-items: center; justify-content: center; flex: none; }
-.explorebox { flex: 1; display: flex; min-height: 0; margin-top: 2px; padding: 2px; background: #fff;
+.exrow { flex: 1; display: flex; min-height: 0; margin-top: 2px; }
+.fbar { width: 200px; flex: none; display: flex; flex-direction: column; min-width: 0; }
+.fbar.hidden, .fsplit.hidden { display: none; }
+.fbhead { height: 22px; flex: none; display: flex; align-items: center; padding: 0 2px 2px 4px; }
+.fbhead span { flex: 1; }
+.fbhead .fbx { width: 16px; height: 14px; }
+.ftree { flex: 1; overflow: auto; background: #fff; padding: 3px 1px; outline: none;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
+.ftree .tn { padding-left: 3px; }
+.ftree:focus .tn.sel .tl { outline: 1px dotted #ff0; outline-offset: -1px; }
+.ftree .tn:not(.sel) .tl, .ftree:not(:focus) .tn.sel .tl { outline: none; }
+/* the dotted lines: one 19px column a level, the line in its 10th pixel */
+.ftree .ln { width: 19px; height: 18px; flex: none; position: relative; }
+.ftree .ln.v::before, .ftree .el::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; width: 1px;
+  background: repeating-linear-gradient(#808080 0 1px, transparent 1px 2px); }
+.ftree .el.last::before { bottom: 9px; }
+.ftree .el::after { content: ""; position: absolute; left: 9px; top: 9px; width: 9px; height: 1px;
+  background: repeating-linear-gradient(90deg, #808080 0 1px, transparent 1px 2px); }
+.ftree .el .tg { position: absolute; left: 4px; top: 5px; z-index: 1; margin: 0; }
+.fsplit { width: 4px; flex: none; cursor: ew-resize; }
+.explorebox { flex: 1; display: flex; min-height: 0; padding: 2px; background: #fff;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
 .content { flex: 1; overflow: auto; position: relative; outline: none; background: #fff; }
 .webview { width: 212px; flex: none; overflow: hidden auto; padding: 14px 10px 10px 12px; background: #fff;

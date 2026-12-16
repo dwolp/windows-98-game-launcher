@@ -189,9 +189,12 @@ const nodePath = (n) => {
   if (n.type === "bin") return "C:\\RECYCLED";
   if (n.type === "control") return "Control Panel";
   if (n.type === "coll" && n.parent?.type === "mycomputer") return `${COLL_DRIVE[n.c]}:\\`;
-  const parts = [];
-  for (let p = n; p; p = p.parent) parts.unshift(nodeName(p));
-  return "C:\\My Games" + (parts.length > 1 ? "\\" + parts.slice(1).join("\\") : "");
+  const chain = [];
+  for (let p = n; p; p = p.parent) chain.unshift(p);
+  const rest = (from) => chain.slice(from).map(nodeName).join("\\");
+  // a game folder opened from a collection's drive in My Computer (the Folders tree)
+  if (chain[0].type === "mycomputer" && chain[1]?.type === "coll") return `${COLL_DRIVE[chain[1].c]}:\\${rest(2)}`;
+  return "C:\\My Games" + (chain.length > 1 ? "\\" + rest(1) : "");
 };
 function folderItems(n) {
   switch (n.type) {
@@ -667,7 +670,7 @@ function itemMenu(it, opts) {
   if (it.kind === "folder" || it.kind === "applet") {
     return [
       { label: "&Open", bold: true, action: () => opts.onOpen(it) },
-      ...(it.kind === "folder" ? [{ label: "E&xplore", action: () => openFolder(it.node) }] : []),
+      ...(it.kind === "folder" ? [{ label: "E&xplore", action: () => openFolder(it.node, { explore: true }) }] : []),
       { sep: true }, { label: "Create &Shortcut", disabled: true }, { sep: true },
       { label: "P&roperties", disabled: it.kind === "applet", action: () => showFolderProps(it.node) },
     ];
@@ -688,7 +691,7 @@ function itemMenu(it, opts) {
   const onDesk = store.get("shortcuts", []).includes(g.id);
   return [
     ...gameOpenItems(g),
-    ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g)) }] : []),
+    ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g), { explore: true }) }] : []),
     ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
     ...(g.c !== "pc" ? [{ label: "Report a Pro&blem...", action: () => reportProblem(g) }] : []),
     isFav(g.id) ? { label: "Remove from F&avorites", action: () => setFav(g.id, false) }
@@ -913,15 +916,19 @@ const OPEN_FOLDERS = new Set();
 const VIEWS = [["large", "Lar&ge Icons"], ["small", "S&mall Icons"], ["list", "&List"], ["details", "&Details"], ["thumbs", "T&humbnails"]];
 const TB = { back: 0, forward: 1, up: 28, cut: 5, copy: 6, paste: 7, undo: 8, del: 10, props: 15, views: 20 };
 
-function openFolder(node) {
-  const W = createWindow({ title: nodeName(node), icon: nodeIcon(node, true), w: 780, h: 520 });
-  const st = { node, back: [], fwd: [], view: store.get("view", "large"), sort: "t", desc: false, web: store.get("webview", true) };
+// explore: open with the Folders bar (Explore, Windows Explorer), else as View > Explorer Bar > Folders was left
+function openFolder(node, { explore = false } = {}) {
+  const W = createWindow({ title: nodeName(node), icon: nodeIcon(node, true), w: explore ? 860 : 780, h: 520 });
+  const st = { node, back: [], fwd: [], view: store.get("view", "large"), sort: "t", desc: false, web: store.get("webview", true),
+    tree: explore || store.get("foldertree", false) };
   W.body.innerHTML = `<div class="coolbar">
       <div class="band menuband"><div class="menubar"></div><div class="throbber"><div></div></div></div>
       <div class="band tb"></div>
       <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai"></span><span class="t"></span><button class="btn ddb" tabindex="-1">6</button></div></div></div>
     </div>
-    <div class="explorebox"><div class="webview"></div><div class="content"></div></div>
+    <div class="exrow"><div class="fbar"><div class="fbhead"><span>Folders</span><button class="btn cbtn fbx" tabindex="-1" title="Close">${glyph("close")}</button></div>
+      <div class="ftree" tabindex="0"></div></div><div class="fsplit"></div>
+      <div class="explorebox"><div class="webview"></div><div class="content"></div></div></div>
     <div class="statusbar"><div class="s1"></div><div class="s2" style="width:140px"></div><div class="s3" style="width:140px"></div><div class="grip-r">o</div></div>`;
   const content = $(".content", W.body), wv = $(".webview", W.body), tb = $(".tb", W.body);
   const tbtn = (key, label, fn, dd) => {
@@ -986,7 +993,136 @@ function openFolder(node) {
     }
     wv.innerHTML = h;
   };
-  const fitWeb = () => wv.classList.toggle("hidden", !st.web || W.el.offsetWidth < 540);
+  const fitWeb = () => wv.classList.toggle("hidden", !st.web || $(".explorebox", W.body).offsetWidth < 520);
+
+  // The Folders Explorer bar: Desktop, My Computer, My Games and the Recycle Bin as a tree with
+  // Windows 98's dotted lines. A folder opens its children the first time it's expanded.
+  const ftree = $(".ftree", W.body), fbar = $(".fbar", W.body), fsplit = $(".fsplit", W.body);
+  const DESK = { type: "desktop" };
+  const treeName = (n) => (n.type === "desktop" ? "Desktop" : nodeName(n));
+  const treeIcon = (n, open) => (n.type === "desktop" ? "shell32-35" : nodeIcon(n, open));
+  const treeKey = (n) => (n.type === "desktop" ? "desktop" : nodePath(n));
+  const treeKids = (n) => {
+    switch (n.type) {
+      case "desktop": return [MYCOMP, ROOT, { type: "bin" }];
+      case "mycomputer": case "root": return folderItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
+      case "coll": return gamesOf(n.c).filter((g) => isExo(g)).sort((a, b) => a.t.localeCompare(b.t)).map((g) => child(n, { type: "game", g }));
+      case "game": return n.g.x ? [extrasNode(n.g, n)] : [];
+      case "extras": return extrasItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
+      default: return [];
+    }
+  };
+  const mayHaveKids = (n) => (n.type === "extras" ? !EXTRAS.has(exKey(n)) || treeKids(n).length > 0
+    : n.type === "coll" ? gamesOf(n.c).some(isExo) : n.type === "game" ? !!n.g.x : ["desktop", "mycomputer", "root"].includes(n.type));
+  let troot = null, tsel = null, tbuild = 0;
+  // lines: for each level above, whether a dotted line runs down there (that ancestor has more below it)
+  const tnode = (n, depth, lines, last, parentEl) => {
+    const row = el("div", "tn");
+    row.innerHTML = lines.map((v) => `<span class="ln${v ? " v" : ""}"></span>`).join("") +
+      (depth ? `<span class="ln el${last ? " last" : ""}"><span class="tg${mayHaveKids(n) ? "" : " none"}">+</span></span>` : "") +
+      img(treeIcon(n), 16) + `<span class="tl">${esc(treeName(n))}</span>`;
+    const t = { n, row, kids: el("div", "kids"), depth, open: false, loaded: false, key: treeKey(n), children: [] };
+    t.kids.style.display = "none";
+    row._t = t;
+    parentEl.append(row, t.kids);
+    t.toggle = async (want = !t.open) => {
+      if (want && !t.loaded) {
+        if (n.type === "extras" && !EXTRAS.has(exKey(n))) { try { await loadExtras(n); } catch { /* shown empty */ } }
+        if (t.loaded) return t.toggle(want);   // another toggle got there first
+        const ks = treeKids(n), frag = document.createDocumentFragment();
+        const sub = depth ? [...lines, !last] : [];
+        t.children = ks.map((k, i) => tnode(k, depth + 1, sub, i === ks.length - 1, frag));
+        t.kids.append(frag);
+        t.loaded = true;
+      }
+      t.open = want && t.children.length > 0;
+      t.kids.style.display = t.open ? "" : "none";
+      const tg = $(".tg", row);
+      if (tg) { tg.textContent = t.open ? "−" : "+"; tg.classList.toggle("none", t.loaded && !t.children.length); }
+    };
+    return t;
+  };
+  const tselect = (t, scroll) => {
+    if (tsel) { tsel.row.classList.remove("sel"); $("img", tsel.row).src = icoUrl(treeIcon(tsel.n), 16); }
+    tsel = t;
+    if (!t) return;
+    t.row.classList.add("sel");
+    $("img", t.row).src = icoUrl(treeIcon(t.n, true), 16);
+    if (scroll) t.row.scrollIntoView({ block: "nearest" });
+  };
+  // open the tree down to the folder shown, and select it
+  const syncTree = async () => {
+    if (!st.tree) return;
+    const me = ++tbuild;
+    const first = !troot;
+    if (!troot) { ftree.innerHTML = ""; tsel = null; troot = tnode(DESK, 0, [], true, ftree); await troot.toggle(true); }
+    const chain = [];
+    for (let p = st.node; p; p = p.parent) chain.unshift(p);
+    let t = troot;
+    for (const n of chain) {
+      if (!t.open) await t.toggle(true);
+      if (me !== tbuild) return;
+      const next = t.children.find((c) => c.key === treeKey(n));
+      if (!next) break;
+      t = next;
+    }
+    tselect(t === troot ? null : t);
+    if (first && t !== troot && t.key === treeKey(st.node)) await t.toggle(true);   // Explore opens the folder it starts in
+    if (me === tbuild) tsel?.row.scrollIntoView({ block: "center" });
+  };
+  const treeGo = (t) => {
+    tselect(t);
+    if (t.n.type !== "desktop" && t.key !== treeKey(st.node)) go(t.n);
+  };
+  ftree.onmousedown = (e) => {
+    const row = e.target.closest(".tn");
+    if (!row || e.button !== 0) return;
+    if (e.target.closest(".tg")) { row._t.toggle(); return; }
+    treeGo(row._t);
+  };
+  ftree.ondblclick = (e) => { const row = e.target.closest(".tn"); if (row && !e.target.closest(".tg")) row._t.toggle(); };
+  let keyTimer = 0;
+  ftree.onkeydown = (e) => {
+    if (!tsel) return;
+    const rows = $$(".tn", ftree).filter((r) => r.offsetParent);
+    const i = rows.indexOf(tsel.row);
+    let to = null;
+    if (e.key === "ArrowDown") to = rows[i + 1];
+    else if (e.key === "ArrowUp") to = rows[i - 1];
+    else if (e.key === "Home") to = rows[0];
+    else if (e.key === "End") to = rows[rows.length - 1];
+    else if (e.key === "ArrowRight") { if (!tsel.open) tsel.toggle(true); else to = tsel.children[0]?.row; }
+    else if (e.key === "ArrowLeft") { if (tsel.open) tsel.toggle(false); else to = rows.slice(0, i).reverse().find((r) => r._t.depth < tsel.depth); }
+    else if (e.key === "Enter" || e.key === "+" || e.key === "-") tsel.toggle(e.key === "+" ? true : e.key === "-" ? false : undefined);
+    else return;
+    e.preventDefault();
+    if (!to) return;
+    tselect(to._t, true);
+    // as Windows does: go there once the arrow keys rest
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(() => { if (tsel === to._t) treeGo(to._t); }, 400);
+  };
+  const setTree = (on) => {
+    st.tree = on;
+    store.set("foldertree", on);
+    fbar.classList.toggle("hidden", !on);
+    fsplit.classList.toggle("hidden", !on);
+    W.setTitle((on ? "Exploring - " : "") + nodeName(st.node));
+    fitWeb();
+    syncTree();
+  };
+  fbar.style.width = store.get("foldertreew", 200) + "px";
+  fbar.classList.toggle("hidden", !st.tree);
+  fsplit.classList.toggle("hidden", !st.tree);
+  $(".fbx", W.body).onclick = () => setTree(false);
+  fsplit.onmousedown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sx = e.clientX, w0 = fbar.offsetWidth;
+    const mv = (ev) => { fbar.style.width = Math.max(80, Math.min(W.el.offsetWidth - 160, w0 + ev.clientX - sx)) + "px"; fitWeb(); };
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); store.set("foldertreew", fbar.offsetWidth); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
   const openItem = (it) => (it.kind === "folder" ? go(it.node) : it.kind === "applet" || it.kind === "action" ? it.open()
     : it.kind === "file" ? openFile(it, items) : it.binned ? showProps(it.g) : openGame(it.g));
   const render = () => {
@@ -999,7 +1135,8 @@ function openFolder(node) {
     else if (st.node.type !== "played" && PLAY_KEYS.includes(st.sort)) { st.sort = "t"; st.desc = false; }
     st.sortFor = st.node;
     items = sortItems(folderItems(st.node), st.sort, st.desc);
-    W.setTitle(nodeName(st.node));
+    W.setTitle((st.tree ? "Exploring - " : "") + nodeName(st.node));
+    syncTree();
     W.setIcon(nodeIcon(st.node, true));
     $(".ai", W.body).innerHTML = img(nodeIcon(st.node, true), 16);
     $(".combo .t", W.body).textContent = nodePath(st.node);
@@ -1035,7 +1172,7 @@ function openFolder(node) {
       ], ev.clientX, ev.clientY),
     });
     content.scrollTop = 0;
-    content.focus();
+    if (!ftree.contains(document.activeElement)) content.focus();   // the Folders tree keeps it while you walk it
   };
   const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"],
     ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : [])]
@@ -1055,6 +1192,8 @@ function openFolder(node) {
     View: () => [
       { label: "&Toolbars", sub: () => [{ label: "&Standard Buttons", check: true, disabled: true }, { label: "&Address Bar", check: true, disabled: true }] },
       { label: "Status &Bar", check: true, disabled: true },
+      { label: "&Explorer Bar", sub: () => [{ label: "&Search", disabled: true }, { label: "&Favorites", disabled: true },
+        { label: "&History", disabled: true }, { label: "F&olders", check: st.tree, action: () => setTree(!st.tree) }] },
       { sep: true },
       { label: "As &Web Page", check: st.web, action: () => { st.web = !st.web; store.set("webview", st.web); fitWeb(); } },
       { sep: true },
@@ -1085,7 +1224,10 @@ function openFolder(node) {
     },
     Help: () => [{ label: "&About Windows 98", action: showAbout }],
   });
-  W.refresh = (what) => { if (what !== "recent" || st.node.type === "recent" || st.node.type === "played") render(); };
+  W.refresh = (what) => {
+    if (what !== "recent") troot = null;    // the games or collections changed: build the tree again
+    if (what !== "recent" || st.node.type === "recent" || st.node.type === "played") render();
+  };
   OPEN_FOLDERS.add(W);
   W.onClose = () => OPEN_FOLDERS.delete(W);
   new ResizeObserver(fitWeb).observe(W.el);
@@ -1119,7 +1261,7 @@ function startItems() {
     { label: "&Programs", icon: "programs", sub: () => [
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
       { label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") },
-      { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT) },
+      { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
     ] },
     { label: "F&avorites", icon: "favorites", sub: favoritesMenu },
     { label: "&Documents", icon: "documents", sub: () => {
@@ -1252,7 +1394,7 @@ function showRun() {
       const raw = $(".q", W.body).value.trim(), q = raw.toLowerCase();
       if (!q) return false;
       if (["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
-      if (q === "explorer") { openFolder(ROOT); return; }
+      if (q === "explorer") { openFolder(ROOT, { explore: true }); return; }
       if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
       if (q === "msconfig" || q === "msconfig.exe") { showMsconfig(); return; }
       if (q === "mmsys.cpl" || q === "sounds") { showSounds(); return; }
@@ -2245,6 +2387,8 @@ function demo() {
     dk.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.left + 140, clientY: r.top + 260 }));
     dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 20, clientY: r.top + 100 }));
   }
+  if (d === "explorer") openFolder(MYCOMP, { explore: true });
+  if (d === "foldertree") openFolder(gameNode(GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]), { explore: true });
   if (d === "foldersel") {
     const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
     setTimeout(() => {

@@ -34,7 +34,7 @@ RUST_EXE = TAURI / "target" / "release" / "windows98se.exe"
 
 # name: (demo, seconds to let the demo's own timers run, compare with the last run?)
 # Views taken with more screen pixels per page pixel (the CRT look's lines need about 3)
-SCALES = {"crt": 3}
+SCALES = {"crt": 3, "foldertree": 2, "explorer": 2}
 VIEWS = {
     "desktop":    ("desktop", 0.5, True),
     "labels":     ("labels", 0.5, True),
@@ -73,6 +73,8 @@ VIEWS = {
     "crt":        ("crt", 1.0, True),
     "marquee":    ("marquee", 0.5, True),
     "foldersel":  ("foldersel", 1.0, True),
+    "foldertree": ("foldertree", 1.5, True),
+    "explorer":   ("explorer", 1.0, True),
     "clouds":     ("clouds", 0.8, True),
     "clouds98":   ("clouds98", 0.8, True),
     "firstrun":   ("firstrun", 1.0, True),

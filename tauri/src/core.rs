@@ -221,7 +221,7 @@ pub fn read_settings() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-fn write_settings(changes: Vec<(&str, Value)>) -> std::io::Result<()> {
+pub fn write_settings(changes: Vec<(&str, Value)>) -> std::io::Result<()> {
     let mut s0 = read_settings();
     for (k, v) in changes {
         s0.insert(k.to_string(), v);

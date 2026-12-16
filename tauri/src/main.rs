@@ -2,7 +2,7 @@
 //! launchers and PC games. A Tauri (WebView2) window shows the page in web\ (loaded from
 //! disk, so it can change without a build), and the backend answers its /api requests directly.
 //!
-//!   "Windows 98 SE.exe"                    a window (Tauri remembers its size and place)
+//!   "Windows 98 SE.exe"                    a window (its size and place are kept in settings.json)
 //!   "Windows 98 SE.exe" --fullscreen       full screen (also: right-click the desktop > Full Screen, or F11; remembered)
 //!   "Windows 98 SE.exe" --serve [--read-only]   plain HTTP on 127.0.0.1:DESKTOP98_PORT (the screenshot check)
 #![windows_subsystem = "windows"]
@@ -13,7 +13,40 @@ mod util;
 mod win;
 
 use std::path::PathBuf;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+
+/// Where the window was, as a normal window (never full screen), kept in settings.json "window".
+#[derive(Clone, Copy)]
+struct Place {
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+    max: bool,
+}
+
+fn saved_place() -> Option<Place> {
+    let s = core::read_settings();
+    let v = s.get("window")?;
+    let n = |k: &str| v.get(k).and_then(|x| x.as_i64());
+    let p = Place { x: n("x")? as i32, y: n("y")? as i32, w: n("w")? as u32, h: n("h")? as u32,
+                    max: v.get("max").and_then(|x| x.as_bool()).unwrap_or(false) };
+    (p.w >= 200 && p.h >= 150).then_some(p)
+}
+
+fn save_place(p: &Place) {
+    let _ = core::write_settings(vec![("window", serde_json::json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "max": p.max}))]);
+}
+
+/// Is the middle of the title bar on one of the screens? (A screen may have been unplugged since.)
+fn on_a_screen(app: &tauri::App, p: &Place) -> bool {
+    let (cx, cy) = (p.x + p.w as i32 / 2, p.y + 10);
+    app.available_monitors().unwrap_or_default().iter().any(|m| {
+        let (mp, ms) = (m.position(), m.size());
+        cx >= mp.x && cx < mp.x + ms.width as i32 && cy >= mp.y && cy < mp.y + ms.height as i32
+    })
+}
 
 /// The app folder: the one with web\index.html, from the exe's folder up (the exe may be in tauri\target\...).
 fn find_home() -> PathBuf {
@@ -113,15 +146,11 @@ fn main() {
     if let Some(p) = &debug_port {
         browser_args += &format!(" --remote-debugging-port={p}");
     }
-    let mut builder = tauri::Builder::default();
-    if debug_port.is_none() {
-        builder = builder.plugin(
-            tauri_plugin_window_state::Builder::default()
-                .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::FULLSCREEN)
-                .build(),
-        );
-    }
-    builder
+    // test runs leave the window place alone, unless they have a settings copy of their own
+    let remember = debug_port.is_none() || std::env::var("DESKTOP98_SETTINGS").is_ok();
+    let place: Arc<Mutex<Option<Place>>> = Arc::new(Mutex::new(None));
+    let place_at_exit = place.clone();
+    tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("w98", |_ctx, req, responder| {
             std::thread::spawn(move || {
                 let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
@@ -137,7 +166,7 @@ fn main() {
             });
         })
         .setup(move |app| {
-            // first start: a centred window, 70% x 85% of the screen; after that the window-state plugin puts it back
+            // first start: a centred window, 70% x 85% of the screen; after that where it was left
             let (mut w, mut h) = (1280.0, 800.0);
             if let Ok(Some(m)) = app.primary_monitor() {
                 let (sz, sf) = (m.size(), m.scale_factor());
@@ -149,17 +178,52 @@ fn main() {
                 .title("Windows 98 SE")
                 .inner_size(w, h)
                 .center()
-                .fullscreen(fullscreen)
+                .visible(false) // shown once it has its place
                 .data_directory(data_dir.clone())
                 .additional_browser_args(&browser_args)
                 .initialization_script("window.NATIVE98 = true;")
                 .zoom_hotkeys_enabled(false)
                 .build()?;
+            let saved = if remember { saved_place().filter(|p| on_a_screen(app, p)) } else { None };
+            if let Some(p) = saved {
+                let _ = win.set_position(PhysicalPosition::new(p.x, p.y));
+                let _ = win.set_size(PhysicalSize::new(p.w, p.h));
+                if p.max {
+                    let _ = win.maximize();
+                }
+            }
+            *place.lock().unwrap() = saved.or_else(|| {
+                let (pos, size) = (win.outer_position().ok()?, win.inner_size().ok()?);
+                Some(Place { x: pos.x, y: pos.y, w: size.width, h: size.height, max: false })
+            });
+            if fullscreen {
+                let _ = win.set_fullscreen(true);
+            }
+            let _ = win.show();
             fit_zoom(&win);
             let w2 = win.clone();
+            let place2 = place.clone();
             win.on_window_event(move |e| {
                 if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } = e {
                     fit_zoom(&w2);
+                }
+                // keep the normal window's place: not while it's full screen or minimized
+                if let tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) = e {
+                    let full = w2.is_fullscreen().unwrap_or(false) || core::st().full.load(std::sync::atomic::Ordering::Relaxed);
+                    if !full && !w2.is_minimized().unwrap_or(false) {
+                        let max = w2.is_maximized().unwrap_or(false);
+                        let mut pl = place2.lock().unwrap();
+                        if let Some(p) = pl.as_mut() {
+                            p.max = max;
+                            if !max {
+                                if let (Ok(pos), Ok(size)) = (w2.outer_position(), w2.inner_size()) {
+                                    if size.width > 0 && size.height > 0 {
+                                        *p = Place { x: pos.x, y: pos.y, w: size.width, h: size.height, max: false };
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             });
             if let Ok(hwnd) = win.hwnd() {
@@ -182,6 +246,15 @@ fn main() {
             }));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Windows 98 SE");
+        .build(tauri::generate_context!())
+        .expect("error while starting Windows 98 SE")
+        .run(move |_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if remember {
+                    if let Some(p) = *place_at_exit.lock().unwrap() {
+                        save_place(&p);
+                    }
+                }
+            }
+        });
 }

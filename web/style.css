@@ -143,6 +143,7 @@ body:not(.booted) #taskbar { display: none; }
 .menu .row .arr, .menu .row .chk { position: absolute; font: 13px/1 "Marlett 98"; }
 .menu .row .arr { right: 4px; }
 .menu .row .chk { left: 4px; }
+.menu .row .keys { margin-left: auto; padding-left: 24px; }
 .menu .row.hi { background: #000080; color: #fff; }
 .menu .row.dis { color: #808080; text-shadow: 1px 1px #fff; }
 .menu .row.dis.hi { color: #808080; text-shadow: none; }

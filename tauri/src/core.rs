@@ -16,6 +16,7 @@ use std::time::SystemTime;
 
 pub enum Ui {
     Zoom(f64),
+    FullScreen(bool),
     Exit,
 }
 
@@ -97,6 +98,7 @@ pub struct St {
     apply: Mutex<(bool, String)>,
     watching: AtomicBool,
     pub hwnd: AtomicIsize,
+    pub full: AtomicBool,
     pub ui: OnceLock<Box<dyn Fn(Ui) + Send + Sync>>,
 }
 
@@ -177,6 +179,7 @@ pub fn init(home: PathBuf, readonly: bool) {
         apply: Mutex::new((false, String::new())),
         watching: AtomicBool::new(false),
         hwnd: AtomicIsize::new(0),
+        full: AtomicBool::new(false),
         ui: OnceLock::new(),
         home,
     };
@@ -1903,7 +1906,8 @@ fn get(r: &Req) -> Resp {
             let s0 = read_settings();
             let cs: Vec<Value> = colls().iter().map(|c| json!([c.key, c.name])).collect();
             return Resp::json(200, json!({"games": slim, "recent": read_recent(), "scale": s0.get("scale").cloned().unwrap_or(json!(1)),
-                                          "collections": cs, "problems": problems()}));
+                                          "collections": cs, "problems": problems(),
+                                          "fullscreen": st().full.load(Ordering::Relaxed)}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -1984,7 +1988,7 @@ fn post(r: &Req) -> Resp {
         return Resp::err(403, "token");
     }
     let path = r.target.split('?').next().unwrap_or("");
-    if st().readonly && !LOOK_ONLY.contains(&path) {
+    if st().readonly && !LOOK_ONLY.contains(&path) && path != "/api/fullscreen" {   // full screen: saved only when not read-only
         return Resp::err(403, "read-only");
     }
     let data: Value = if r.body.is_empty() {
@@ -2096,6 +2100,18 @@ fn post(r: &Req) -> Resp {
                 ui(Ui::Zoom(sc));
             }
             Resp::json(200, json!({"ok": true}))
+        }
+        "/api/fullscreen" => {
+            // the window's full screen, kept for the next start
+            let on = data.get("on").and_then(Value::as_bool).unwrap_or(false);
+            if !st().readonly {
+                let _ = write_settings(vec![("fullscreen", json!(on))]);
+            }
+            st().full.store(on, Ordering::Relaxed);
+            if let Some(ui) = st().ui.get() {
+                ui(Ui::FullScreen(on));
+            }
+            Resp::json(200, json!({"on": on}))
         }
         "/api/shutdown" => {
             std::thread::spawn(|| {

@@ -3,7 +3,7 @@
 //! Tauri window shows it, and the backend answers its /api requests directly.
 //!
 //!   "Windows 98 SE.exe"                    a window (Tauri remembers its size and place)
-//!   "Windows 98 SE.exe" --fullscreen       full screen
+//!   "Windows 98 SE.exe" --fullscreen       full screen (also: right-click the desktop > Full Screen, or F11; remembered)
 //!   "Windows 98 SE.exe" --serve [--read-only]   plain HTTP on 127.0.0.1:DESKTOP98_PORT (the screenshot check)
 #![windows_subsystem = "windows"]
 
@@ -102,7 +102,9 @@ fn main() {
         serve(port);
         return;
     }
-    let fullscreen = has("--fullscreen");
+    // full screen when asked (the .bat's "fullscreen"), or when it was left full screen last time
+    let fullscreen = has("--fullscreen") || core::read_settings().get("fullscreen").and_then(|v| v.as_bool()).unwrap_or(false);
+    core::st().full.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
     // Test runs (the check): a debugging port, their own WebView2 profile, and no saved window place
     let debug_port = std::env::var("DESKTOP98_DEBUG_PORT").ok();
     let data_dir = std::env::var("DESKTOP98_WEBVIEW").map(PathBuf::from).unwrap_or_else(|_| home.join("webview"));
@@ -168,6 +170,12 @@ fn main() {
                 core::Ui::Zoom(_) => {
                     if let Some(w) = handle.get_webview_window("main") {
                         fit_zoom(&w);
+                    }
+                }
+                core::Ui::FullScreen(on) => {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.set_fullscreen(on);
+                        let _ = w.set_focus();
                     }
                 }
                 core::Ui::Exit => handle.exit(0),

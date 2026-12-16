@@ -75,7 +75,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || [];
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -689,9 +689,10 @@ function openMenu(items, x, y, opts = {}, level = 0, fromRow = null) {
   for (const it of items) {
     if (it.sep) { rowsEl.appendChild(el("div", "sep")); continue; }
     const r = el("div", "row" + (it.disabled ? " dis" : ""));
-    const label = esc(it.label).replace(/&amp;(.)/, "<u>$1</u>");
+    const [text, keys] = it.label.split("\t");      // "&Full Screen\tF11": the shortcut on the right
+    const label = esc(text).replace(/&amp;(.)/, "<u>$1</u>");
     r.innerHTML = (it.icon ? img(it.icon, opts.start ? 32 : 16) : "") +
-      `<span>${it.bold ? "<b>" + label + "</b>" : label}</span>` +
+      `<span>${it.bold ? "<b>" + label + "</b>" : label}</span>` + (keys ? `<span class="keys">${esc(keys)}</span>` : "") +
       (it.sub ? `<span class="arr">8</span>` : "") +
       (it.check ? `<span class="chk">a</span>` : it.radio ? `<span class="chk">h</span>` : "");
     const openSub = () => {
@@ -1390,6 +1391,7 @@ function renderDesktop() {
       { label: "Line &Up Icons", action: lineUpDesktop },
       { sep: true },
       { label: "R&efresh", action: () => loadGames().then(() => refreshAll()) },
+      { label: "&Full Screen\tF11", check: isFullScreen(), action: toggleFullScreen },
       { sep: true },
       { label: "&Paste", disabled: true }, { label: "Paste &Shortcut", disabled: true },
       { sep: true },
@@ -1481,7 +1483,19 @@ function tick() {
 }
 document.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.ctrlKey && e.key === "Escape")) { e.preventDefault(); toggleStart(); }
+  if (e.key === "F11") { e.preventDefault(); toggleFullScreen(); }
 });
+
+// Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
+let FULLSCREEN = false;
+const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
+async function toggleFullScreen() {
+  closeMenus();
+  if (window.NATIVE98) {
+    try { FULLSCREEN = (await api("/api/fullscreen", { on: !FULLSCREEN })).on; } catch (e) { msgBox("Full Screen", e.message); }
+  } else if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
 
 // ------------------------------------------------------------------ Properties > Rust-DOS
 // Where the game plays, kept in the kit's games list (exo-kit\games.txt and friends).

@@ -80,6 +80,7 @@ VIEWS = {
     "firstrun":   ("firstrun", 1.0, True),
     "welcome":    ("welcome", 1.0, True),
     "welcomehover": ("welcomehover", 1.0, True),
+    "gamemenu":   ("gamemenu", 1.0, True),
     "startover":  ("startover", 1.5, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),
@@ -108,7 +109,8 @@ def syntax_checks():
             shutil.copyfile(RUST_EXE, app)
             out.append(("new build in Windows 98 SE.exe", True, ""))
         except OSError:
-            out.append(("new build in Windows 98 SE.exe", False, "Windows 98 SE is running: close it and run the check again."))
+            # the screenshots use the new build anyway (the server runs it from target\release)
+            out.append(("Windows 98 SE.exe not updated: the app is running (copy it after closing, or run the check again)", True, ""))
     return out
 
 

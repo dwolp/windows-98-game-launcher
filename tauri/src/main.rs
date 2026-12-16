@@ -248,6 +248,11 @@ fn main() {
                         let _ = w.eval("window.onGamesChanged && window.onGamesChanged()");
                     }
                 }
+                core::Ui::PlayFailed(msg) => {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.eval(format!("window.onPlayFailed && window.onPlayFailed({})", serde_json::json!(msg)));
+                    }
+                }
             }));
             Ok(())
         })

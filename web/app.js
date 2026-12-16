@@ -127,14 +127,14 @@ const playedGames = () => Object.keys(PLAYS).map((id) => BY_ID[id]).filter(Boole
 // Screenshot checks (#demo=...) never start anything
 const DEMO = /demo=/.test(location.hash);
 const STARTED = new Map();      // id -> when it was last started, to ignore a second start right after
-async function launch(id) {
+async function launch(id, how = "") {
   if (DEMO) return;
   if (Date.now() - (STARTED.get(id) || 0) < 4000) return;
   STARTED.set(id, Date.now());
   document.body.classList.add("hourglass");
   setTimeout(() => document.body.classList.remove("hourglass"), 3000);
   try {
-    const r = await api("/api/launch", { id });
+    const r = await api("/api/launch", { id, how });
     if (r.recent) { RECENT = r.recent; refreshAll("recent"); }
   } catch (e) {
     STARTED.delete(id);
@@ -158,6 +158,8 @@ function gameOpenItems(g) {
   if (!isExo(g)) return [{ label: "&Open", bold: true, action: () => launch(g.id) }];
   if (!g.i) return [{ label: "&Install", bold: true, action: () => setupGame(g.id) }];
   return [{ label: "&Open", bold: true, action: () => launch(g.id) },
+    // with Rust-DOS: this start in Rust-DOS, or eXo's way, whatever the games lists say
+    ...(RUSTDOS_OK && KIT_OK ? [{ label: "Play in &Rust-DOS", action: () => launch(g.id, "rustdos") }, { label: "Play &eXo's Way", action: () => launch(g.id, "exo") }] : []),
     { label: "&Uninstall or Configure...", action: () => setupGame(g.id) }];
 }
 
@@ -2345,6 +2347,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     setTimeout(() => document.body.classList.remove("hourglass"), 1500);
     let last = Date.now();
     // after eXo's setup (install, uninstall) the app calls this
+    window.onPlayFailed = (text) => { STARTED.clear(); msgBox("Rust-DOS", esc(text), "warn"); };
     window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); };
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
@@ -2423,6 +2426,13 @@ function demo() {
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "firstrun") firstRunWizard();
   if (d === "welcome") showWelcome();
+  if (d === "gamemenu") {    // a game's right-click menu (Play in Rust-DOS / Play eXo's Way)
+    const W = openFolder(child(ROOT, { type: "coll", c: "w9x" }));
+    setTimeout(() => {
+      const it = $(".item", W.body), r = it.getBoundingClientRect();
+      it.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 20 }));
+    }, 300);
+  }
   if (d === "welcomehover") { const W = showWelcome(); setTimeout(() => $$(".wlitem", W.body)[2]?.dispatchEvent(new MouseEvent("mouseenter")), 100); }
   if (d === "startover") showGamesSetup(2).then((W) => $(".reset", W.el)?.click());
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }

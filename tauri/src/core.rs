@@ -20,6 +20,8 @@ pub enum Ui {
     Exit,
     /// eXo's setup closed: the page reads the games again (installed or not)
     GamesChanged,
+    /// "Play in Rust-DOS" didn't start the game: the page says why
+    PlayFailed(String),
 }
 
 pub struct Paths {
@@ -1167,6 +1169,70 @@ fn setup_info() -> Value {
            "kitOk": p.kit().join("kit.ps1").is_file()})
 }
 
+/// Right-click > Play in Rust-DOS for a game that goes eXo's way: the kit's own play step, as the
+/// game's hook would run it, told to skip the games lists (EXOKIT_RUSTDOS=1). Nothing in eXo's
+/// folders changes; the kit makes the game's Rust-DOS profile the first time, as usual.
+fn play_in_rustdos(g: &Game) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    if !kit_ok() || !rustdos().join("rust-dos.exe").is_file() {
+        return Err("Rust-DOS isn't set up: show where it is in Control Panel > Games Setup > Folders.".into());
+    }
+    if !installed(g) {
+        return Err(format!("{} isn't installed yet. Right-click it and click Install.", g.t));
+    }
+    let cmd = match g.c.as_str() {
+        "w9x" => "play",
+        "dos" => "dosplay",
+        _ => "w3play",
+    };
+    let folder = parent(&g.app);
+    let kit_ps = kit().join("kit.ps1");
+    let mut child = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&kit_ps)
+        .arg(cmd)
+        .arg(format!("{folder}\\."))
+        .env("EXOKIT_RUSTDOS", "1")
+        .env_remove("EXOKIT_EXOWAY")
+        .current_dir(&folder)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+        .map_err(|e| format!("Couldn't run the eXo + Rust-DOS kit: {e}"))?;
+    let (title, log) = (g.t.clone(), kit().join("play-log.txt"));
+    let err_file = kit().join("last-error.txt");
+    let t0 = SystemTime::now();
+    std::thread::spawn(move || {
+        let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+        if code == 0 {
+            return;
+        }
+        // why: the play log's last line (eXoWin9x games), or the kit's last-error.txt if it's new
+        let fresh = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|m| m >= t0);
+        let mut why = String::new();
+        if fresh(&log) {
+            if let Ok(t) = read_text(&log) {
+                if let Some(l) = t.lines().last() {
+                    why = l.split("  ").filter(|x| !x.trim().is_empty()).nth(2).unwrap_or("").trim().to_string();
+                }
+            }
+        }
+        if why.is_empty() && fresh(&err_file) {
+            why = read_text(&err_file).ok().and_then(|t| t.lines().nth(1).map(str::to_string)).unwrap_or_default();
+        }
+        let msg = if code == 2 {
+            format!("{title} isn't installed yet. Right-click it and click Install.")
+        } else if why.is_empty() {
+            format!("{title} didn't start in Rust-DOS: the kit couldn't make a Rust-DOS setup from eXo's files for it.")
+        } else {
+            format!("{title} didn't start in Rust-DOS: {why}")
+        };
+        if let Some(ui) = st().ui.get() {
+            ui(Ui::PlayFailed(msg));
+        }
+    });
+    Ok(())
+}
+
 /// What keeps the desktop from working, for the balloon at start.
 fn problems() -> Vec<String> {
     let mut out = vec![];
@@ -2036,6 +2102,20 @@ fn post(r: &Req) -> Resp {
     }
     match path {
         "/api/launch" => {
+            // right-click > Play in Rust-DOS / Play eXo's Way: for this start only
+            let how = data.get("how").and_then(Value::as_str).unwrap_or("");
+            if how == "rustdos" {
+                if let Some(g) = gl.get(&id).filter(|g| KEYS.contains(&g.c.as_str()) && !matches!(runs_in(g), "rb" | "rd")) {
+                    return match play_in_rustdos(g) {
+                        Ok(()) => {
+                            watch_game(Some(id.clone()), None);
+                            add_recent(&id);
+                            Resp::json(200, json!({"ok": true, "recent": read_recent()}))
+                        }
+                        Err(e) => Resp::err(400, e),
+                    };
+                }
+            }
             let (p, args) = if id == "rustdos" {
                 let list = st().paths.read().unwrap().rustdos_list();
                 (if list.is_file() { list } else { rustdos().join("rust-dos.exe") }, String::new())
@@ -2055,7 +2135,7 @@ fn post(r: &Req) -> Resp {
             // eXo's games can carry the hooks of an eXo + Rust-DOS kit (put there by another desktop, or
             // its bats). Without Rust-DOS here, the kit is told to send them eXo's way, as Shift does.
             if gl.get(&id).is_some_and(|g| KEYS.contains(&g.c.as_str())) {
-                if kit_ok() {
+                if kit_ok() && how != "exo" {
                     std::env::remove_var("EXOKIT_EXOWAY");
                 } else {
                     std::env::set_var("EXOKIT_EXOWAY", "1");

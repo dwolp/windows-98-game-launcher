@@ -72,7 +72,7 @@ function icw(key, size = 32, shortcut = false, badge = false) {
 const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
 
 // ------------------------------------------------------------------ games
-let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [], PLAYS = {};
+let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [], PLAYS = {}, FIRST_RUN = false;
 let showAll = store.get("showAll", false);
 const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd", pc: "app" };
 const COLL_NAME = { own: "CD Games", pc: "PC Games" };
@@ -85,6 +85,7 @@ async function loadGames() {
   const data = await api("/api/games");
   ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false; CLOSE_ON_EXIT = data.closeOnExit !== false;
   PLAYS = data.plays || {};
+  FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -2196,7 +2197,8 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
     if (!quiet) openStartFolder(su.open);
-    if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
+    if (FIRST_RUN && !DEMO) setTimeout(() => firstRunWizard(), 800);
+    else if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
   }, logo ? 300 : 0);
@@ -2260,6 +2262,7 @@ function demo() {
     }, 300);
   }
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
+  if (d === "firstrun") firstRunWizard();
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {
@@ -2430,6 +2433,91 @@ async function showGamesSetup(tab = 0) {
   };
   tabbed(W, ["Collections", "Your Games", "Folders"], [page(collections), page(own), page(folders)]);
   if (tab) $$(".tab", W.el)[tab]?.dispatchEvent(new MouseEvent("mousedown"));
+  centre(W);
+  return W;
+}
+
+// Setup, the first time the desktop starts (settings.json has no setupDone): where Rust-DOS is
+// (its kit goes in if it has none) and which eXo collections to use. Nothing is guessed.
+const SETUP_COLLS = [["w9x", "eXoWin9x"], ["dos", "eXoDOS"], ["w3x", "eXoWin3x"]];
+async function firstRunWizard() {
+  const info = await api("/api/setupinfo").catch(() => null);
+  if (!info) return;
+  const st = { rustdos: info.rustdosOk ? info.rustdos : "", kitOk: info.kitOk,
+    colls: Object.fromEntries(SETUP_COLLS.map(([k]) => { const c = info.collections.find((x) => x.key === k); return [k, { root: c?.found ? c.root : "", on: false, games: c?.games || 0 }]; })) };
+  let step = 0;
+  const W = createWindow({ title: "Windows 98 SE Setup", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
+  W.body.innerHTML = `<div class="wiz"><img class="wizpic" src="${W98}bitmaps/appwiz-5000.png" alt=""><div class="wizpage"></div></div>
+    <div class="etched" style="margin:0 11px"></div><div class="btnrow" style="padding-top:11px">${btnHtml("< &Back", "back")}${btnHtml("&Next >", "next default")}<span style="width:6px"></span>${btnHtml("Cancel", "cancel")}</div>`;
+  const pg = $(".wizpage", W.body), back = $(".back", W.body), next = $(".next", W.body);
+  $(".cancel", W.body).onclick = () => W.close();
+  const draw = () => {
+    back.disabled = step === 0;
+    $("span", next).innerHTML = step === 3 ? "Finish" : "<u>N</u>ext &gt;";
+    if (step === 0) {
+      pg.innerHTML = `<p><b>Welcome to Windows 98 SE Setup.</b></p>
+        <p>This desktop plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x) in Rust-DOS, and games you add yourself.</p>
+        <p>Setup asks where Rust-DOS is, and where your eXo collections are.</p><p style="margin-top:22px">Click Next to continue.</p>`;
+    } else if (step === 1) {
+      pg.innerHTML = `<p>Where is Rust-DOS? Pick the folder with rust-dos.exe in it.</p>
+        <p style="margin-top:16px"><u>F</u>older:</p><div class="setpath"><input class="field rd" value="${esc(st.rustdos)}">${btnHtml("B&rowse...", "br")}</div>
+        <p style="margin-top:16px">The eXo + Rust-DOS kit, which starts eXo's games in Rust-DOS, lives in its exo-kit folder. If it has none, Setup puts in the one that comes with this desktop.</p>`;
+      $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the folder Rust-DOS is in (with rust-dos.exe).", st.rustdos); if (p) { st.rustdos = p; $(".rd", pg).value = p; } };
+      $(".rd", pg).oninput = (e) => { st.rustdos = e.target.value; };
+      setTimeout(() => $(".rd", pg).focus(), 0);
+    } else if (step === 2) {
+      pg.innerHTML = `<p>Which eXo collections do you have? Tick each one and pick its folder: the one with the eXo folder in it.</p>` +
+        SETUP_COLLS.map(([k, n]) => `<fieldset class="sunkenset"><legend><label><input type="checkbox" class="on-${k}" ${st.colls[k].on ? "checked" : ""}> ${n}</label></legend>
+          <div class="setpath"><input class="field" readonly value="${esc(st.colls[k].root)}">${btnHtml("B&rowse...", "br-" + k)}</div></fieldset>`).join("");
+      for (const [k, n] of SETUP_COLLS) {
+        $(".on-" + k, pg).onchange = (e) => { st.colls[k].on = e.target.checked; };
+        $(".br-" + k, pg).onclick = async () => {
+          const path = await browseFolder(`Pick the folder ${n} is in.`, st.colls[k].root);
+          if (!path) return;
+          const r = await setupCall("/api/detect", { path });
+          if (!r) return;
+          const f = r.found.find((x) => x.key === k);
+          if (!f) return msgBox("Windows 98 SE Setup", `There's no ${n} in ${esc(path)}.`, "warn");
+          Object.assign(st.colls[k], { root: f.root, on: true, games: f.games });
+          draw();
+        };
+      }
+    } else {
+      const on = SETUP_COLLS.filter(([k]) => st.colls[k].on);
+      pg.innerHTML = `<p>Setup is ready.</p><div class="kv"><div>Rust-DOS:</div><div>${esc(st.rustdos)}</div>
+        ${on.map(([k, n]) => `<div>${n}:</div><div>${esc(st.colls[k].root)}${st.colls[k].games ? ` (${fmtN(st.colls[k].games)} games)` : ""}</div>`).join("")}</div>
+        <p style="margin-top:14px">${on.length ? "Click Finish to switch the collections' games to Rust-DOS (the kit's games lists decide which ones). It takes a moment, and goes on after Setup closes."
+          : "No collections: you can add your own games in Control Panel > Games Setup. Click Finish."}</p>`;
+    }
+  };
+  back.onclick = () => { step--; draw(); };
+  next.onclick = async () => {
+    if (step === 1) {
+      if (!st.rustdos.trim()) return msgBox("Windows 98 SE Setup", "Type Rust-DOS's folder, or click Browse.", "warn");
+      const r = await setupCall("/api/folder", { kind: "rustdos", path: st.rustdos.trim() });
+      if (!r) return;
+      st.kitOk = r.kitOk;
+      if (!r.kitOk) return msgBox("Windows 98 SE Setup", "The eXo + Rust-DOS kit couldn't be put in Rust-DOS's folder (exo-kit). eXo's games won't start in Rust-DOS without it.", "warn");
+    } else if (step === 2) {
+      const missing = SETUP_COLLS.find(([k]) => st.colls[k].on && !st.colls[k].root);
+      if (missing) return msgBox("Windows 98 SE Setup", `Pick the folder ${missing[1]} is in, or untick it.`, "warn");
+    } else if (step === 3) {
+      next.disabled = back.disabled = true;
+      for (const [k] of SETUP_COLLS) {
+        const c = st.colls[k];
+        if (c.on) await setupCall("/api/collection", { key: k, root: c.root });
+        else if (info.collections.find((x) => x.key === k)?.root) await setupCall("/api/collection", { key: k, hide: true });   // the kit has it, this desktop doesn't show it
+      }
+      await api("/api/prefs", { setupDone: true }).catch(() => {});
+      FIRST_RUN = false;
+      W.close();
+      await afterSetupChange();
+      return;
+    }
+    step++; draw();
+  };
+  W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
+  draw();
   centre(W);
   return W;
 }

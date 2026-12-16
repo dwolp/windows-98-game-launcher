@@ -193,13 +193,13 @@ pub fn init(home: PathBuf, readonly: bool) {
     reload_games();
 }
 
-/// The folders from settings.json; what it doesn't say comes from where Rust-DOS is (found when
-/// settings.json doesn't say either): Launchers, library and notes beside its folder, as in
-/// E:\rust-dos\{rust-dos, Launchers, library, notes}.
+/// The folders from settings.json. Rust-DOS's is what Setup (the first start) or Games Setup was
+/// told, nothing until then; what settings.json doesn't say comes from it: Launchers, library and
+/// notes beside its folder, as in E:\rust-dos\{rust-dos, Launchers, library, notes}.
 fn paths_from_settings() -> Paths {
     let s0 = read_settings();
     let set = |k: &str| s0.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let rustdos = set("rustdos").unwrap_or_else(find_rustdos);
+    let rustdos = set("rustdos").unwrap_or_default();
     let beside = if rustdos.as_os_str().is_empty() { st().home.clone() } else { rustdos.parent().map(Path::to_path_buf).unwrap_or_else(|| rustdos.clone()) };
     Paths {
         launchers: set("launchers").unwrap_or_else(|| beside.join("Launchers")),
@@ -207,17 +207,6 @@ fn paths_from_settings() -> Paths {
         tracker: set("tracker").unwrap_or_else(|| beside.join("notes").join("Game test tracker.md")),
         rustdos,
     }
-}
-
-/// Rust-DOS's folder on a new computer: \rust-dos\rust-dos or \rust-dos beside this app's folder
-/// or at the top of a drive. Empty when it isn't anywhere there (Games Setup > Folders then).
-fn find_rustdos() -> PathBuf {
-    let mut tops: Vec<PathBuf> = st().home.parent().map(|p| vec![p.to_path_buf()]).unwrap_or_default();
-    tops.extend(win::drives().into_iter().filter(|(_, cd, _)| !cd).map(|(root, _, _)| PathBuf::from(root)));
-    tops.iter()
-        .flat_map(|t| [t.join("rust-dos").join("rust-dos"), t.join("rust-dos")])
-        .find(|p| p.join("rust-dos.exe").is_file())
-        .unwrap_or_default()
 }
 
 /// The eXo kit that comes with this app (kit\ beside it, in the zip) goes into a Rust-DOS folder
@@ -1108,7 +1097,7 @@ fn problems() -> Vec<String> {
     let mut out = vec![];
     let rd = rustdos();
     if rd.as_os_str().is_empty() {
-        out.push("Rust-DOS wasn't found. Show where it is in Games Setup > Folders.".into());
+        out.push("Rust-DOS's folder isn't set. Show where it is in Games Setup > Folders.".into());
     } else if !rd.join("rust-dos.exe").is_file() {
         out.push(format!("Rust-DOS isn't in {}.", pstr(&rd)));
     }
@@ -2080,7 +2069,8 @@ fn get(r: &Req) -> Resp {
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays()}));
+                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays(),
+                                          "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -2305,6 +2295,12 @@ fn post(r: &Req) -> Resp {
             // System Configuration's settings kept in settings.json
             if let Some(v) = data.get("stepAside").and_then(Value::as_bool) {
                 if let Err(e) = write_settings(vec![("stepAside", json!(v))]) {
+                    return Resp::err(500, e.to_string());
+                }
+            }
+            // Setup (the first start) is done
+            if data.get("setupDone").and_then(Value::as_bool) == Some(true) {
+                if let Err(e) = write_settings(vec![("setupDone", json!(true))]) {
                     return Resp::err(500, e.to_string());
                 }
             }

@@ -44,9 +44,9 @@ README = """Windows 98 SE - a Windows 98 desktop for the eXo collections and Rus
 
 Setting it up on a new computer
 
-1. Rust-DOS: put it in a folder named rust-dos\\rust-dos (or rust-dos) at the top of a
-   drive, or beside this folder, e.g. E:\\rust-dos\\rust-dos\\rust-dos.exe. Then the desktop
-   finds it by itself. Anywhere else works too: show it in step 4.
+1. Rust-DOS: put it anywhere, e.g. E:\\rust-dos\\rust-dos\\rust-dos.exe. Your games, library
+   and notes folders go beside its folder (E:\\rust-dos\\Launchers, library, notes) unless
+   Games Setup > Folders says otherwise.
    (Bring rust-dos.conf from the old computer if you want Rust-DOS's own settings.)
 
 2. Your eXo collections (eXoWin9x, eXoDOS, eXoWin3x): copy or unpack them anywhere.
@@ -54,12 +54,12 @@ Setting it up on a new computer
 3. Unzip this folder anywhere and start "Windows 98 SE.exe" (a desktop shortcut to it is
    handy). It needs Microsoft Edge WebView2, which Windows 11 has.
 
-4. Control Panel > Games Setup:
-   - Folders: only if Rust-DOS wasn't found. When the desktop knows where Rust-DOS is, it
-     puts the eXo kit (kit\\ in this folder) into Rust-DOS's folder as exo-kit\\, if it
-     has none.
-   - Collections > Add: pick each eXo collection's folder. This writes the kit's kit.ini
-     and switches the collection's games to Rust-DOS (the games lists in exo-kit\\).
+4. Windows 98 SE Setup opens the first time:
+   - Rust-DOS: pick its folder. If it has no eXo kit, Setup puts the one in kit\\ (in this
+     folder) there as exo-kit\\.
+   - Collections: tick each one you have and pick its folder. Finish writes the kit's
+     kit.ini and switches the collections' games to Rust-DOS (the games lists in exo-kit\\).
+   Cancel, and Setup opens again next time. Later changes: Control Panel > Games Setup.
 
 5. Only for eXoWin9x games set to start in eXo's Windows 98 (not the built-in Windows):
    run exo-kit\\"1 Make Windows 98 copy.bat" once, or copy rust-dos\\os\\exo-w98.vhd from the

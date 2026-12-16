@@ -98,9 +98,10 @@ const allColls = () => [...COLLS.map(([c]) => c), "own", "pc"];
 if (store.get("favorites", null) === null) store.set("favorites", store.get("shortcuts", []));
 const favIds = () => store.get("favorites", []);
 const isFav = (id) => favIds().includes(id);
-function setFav(id, on) {
-  const f = favIds().filter((x) => x !== id);
-  if (on) f.push(id);
+function setFav(id, on) { setFavs([id], on); }
+function setFavs(ids, on) {
+  const f = favIds().filter((x) => !ids.includes(x));
+  if (on) f.push(...ids);
   store.set("favorites", f);
   refreshAll("favorites");
 }
@@ -441,13 +442,26 @@ function gameSubmenu(g) {
 // ------------------------------------------------------------------ item views
 function renderItems(container, items, view, opts) {
   container.innerHTML = "";
-  const sel = { idx: -1 };
+  // selected: the set; idx: the focused one (dotted line); anchor: where a Shift range starts
+  const sel = { idx: -1, set: new Set(), anchor: -1 };
   const els = [];
-  const select = (i, scroll = true) => {
-    els[sel.idx]?.classList.remove("sel");
-    sel.idx = i;
-    if (els[i]) { els[i].classList.add("sel"); if (scroll) els[i].scrollIntoView({ block: "nearest" }); }
-    opts.onSelect?.(items[i] || null);
+  const setSel = (set, focus = sel.idx, scroll = false) => {
+    const old = sel.set;
+    let changed = focus !== sel.idx || old.size !== set.size;
+    sel.set = set;
+    for (const i of old) if (!set.has(i)) { els[i]?.classList.remove("sel"); changed = true; }
+    for (const i of set) if (!old.has(i)) { els[i]?.classList.add("sel"); changed = true; }
+    if (focus !== sel.idx) { els[sel.idx]?.classList.remove("focus"); sel.idx = focus; els[focus]?.classList.add("focus"); }
+    if (scroll && els[sel.idx]) els[sel.idx].scrollIntoView({ block: "nearest" });
+    if (changed) opts.onSelect?.(set.size ? items[set.has(sel.idx) ? sel.idx : set.values().next().value] : null, set.size);
+  };
+  const select = (i, scroll = true) => { sel.anchor = i; setSel(items[i] ? new Set([i]) : new Set(), i, scroll); };
+  const range = (a, b) => { const r = new Set(); for (let k = Math.min(a, b); k <= Math.max(a, b); k++) r.add(k); return r; };
+  const selectedAll = () => [...sel.set].sort((a, b) => a - b).map((i) => items[i]);
+  // the icon (or picture) and the name of an item: what a click or the selection box hits
+  const partsOf = (e) => {
+    const lbs = $$(".lb > span", e).filter((x) => x.offsetWidth);
+    return [$(".thumb", e) || $(".icw", e), ...(lbs.length ? lbs : $$(".lb", e))].filter(Boolean);
   };
   const open = (i) => items[i] && opts.onOpen(items[i]);
   if (!items.length) {
@@ -511,14 +525,70 @@ function renderItems(container, items, view, opts) {
     container.appendChild(wrap);
   }
   els.forEach((e, i) => {
-    e.onmousedown = (ev) => { container.focus(); select(i, false); ev.stopPropagation(); };
+    e.onmousedown = (ev) => {
+      container.focus(); ev.stopPropagation();
+      if (ev.button === 0 && ev.shiftKey && sel.anchor >= 0) {          // Shift: from the anchor to here (Ctrl+Shift: added)
+        const r = range(sel.anchor, i);
+        if (ev.ctrlKey) for (const k of sel.set) r.add(k);
+        setSel(r, i);
+      } else if (ev.button === 0 && ev.ctrlKey) {                      // Ctrl: add or take away
+        const r = new Set(sel.set);
+        if (r.has(i)) r.delete(i); else r.add(i);
+        sel.anchor = i; setSel(r, i);
+      } else if (ev.button !== 0 && sel.set.has(i)) setSel(sel.set, i); // a right-click keeps the selection
+      else select(i, false);
+    };
     e.ondblclick = () => open(i);
     e.oncontextmenu = (ev) => {
-      ev.preventDefault(); ev.stopPropagation(); select(i, false);
-      openMenu(itemMenu(items[i], opts), ev.clientX, ev.clientY);
+      ev.preventDefault(); ev.stopPropagation();
+      if (!sel.set.has(i)) select(i, false);
+      const its = selectedAll();
+      openMenu(its.length > 1 ? itemsMenu(its, opts) : itemMenu(items[i], opts), ev.clientX, ev.clientY);
     };
   });
-  container.onmousedown = (ev) => { if (ev.target === container || ev.target.classList.contains("view-" + view)) { container.focus(); select(-1); } };
+  // A drag on the folder's background draws the selection box (Ctrl: added); the folder scrolls when it goes past an edge
+  container.onmousedown = (ev) => {
+    if (!(ev.target === container || ev.target.classList.contains("view-" + view))) return;
+    container.focus();
+    const base = ev.ctrlKey ? new Set(sel.set) : new Set();
+    if (!ev.ctrlKey) select(-1);
+    if (ev.button !== 0 || !els.length) return;
+    const cr = container.getBoundingClientRect();
+    const toC = (x, y) => [x - cr.left + container.scrollLeft, y - cr.top + container.scrollTop];   // the folder's own coordinates
+    const [sx, sy] = toC(ev.clientX, ev.clientY);
+    const boxes = els.map((e) => partsOf(e).map((p) => {
+      const r = p.getBoundingClientRect(), [l, t] = toC(r.left, r.top);
+      return [l, t, l + r.width, t + r.height];
+    }));
+    let box = null, last = null;
+    const update = () => {
+      if (!last) return;
+      const [cx, cy] = toC(last.clientX, last.clientY);
+      if (!box) {
+        if (Math.hypot(cx - sx, cy - sy) < 3) return;
+        box = el("div", "marquee fixed");
+        document.body.appendChild(box);
+      }
+      const x0 = Math.min(sx, cx), x1 = Math.max(sx, cx), y0 = Math.min(sy, cy), y1 = Math.max(sy, cy);
+      const vw = container.clientWidth, vh = container.clientHeight, ox = cr.left - container.scrollLeft, oy = cr.top - container.scrollTop;
+      const vl = Math.max(x0 + ox, cr.left), vr = Math.min(x1 + ox, cr.left + vw), vt = Math.max(y0 + oy, cr.top), vb = Math.min(y1 + oy, cr.top + vh);
+      Object.assign(box.style, { left: vl + "px", top: vt + "px", width: Math.max(0, vr - vl) + "px", height: Math.max(0, vb - vt) + "px" });
+      const r = new Set(base);
+      boxes.forEach((parts, i) => {
+        if (parts.some(([l, t, rr, b]) => rr >= x0 && l <= x1 && b >= y0 && t <= y1)) { if (base.has(i)) r.delete(i); else r.add(i); }
+      });
+      setSel(r);
+    };
+    const mv = (m) => { last = m; update(); };
+    const scroller = setInterval(() => {
+      if (!last) return;
+      const dx = last.clientX < cr.left ? -1 : last.clientX > cr.left + container.clientWidth ? 1 : 0;
+      const dy = last.clientY < cr.top ? -1 : last.clientY > cr.top + container.clientHeight ? 1 : 0;
+      if (dx || dy) { container.scrollLeft += dx * 16; container.scrollTop += dy * 16; update(); }
+    }, 30);
+    const up = () => { clearInterval(scroller); removeEventListener("mousemove", mv); removeEventListener("mouseup", up); box?.remove(); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
   container.oncontextmenu = (ev) => { ev.preventDefault(); opts.onBackground?.(ev); };
   container.tabIndex = 0;
   let typed = "", typedAt = 0;
@@ -528,7 +598,8 @@ function renderItems(container, items, view, opts) {
     if (ev.key === "F5") { ev.preventDefault(); opts.onRefresh?.(); return; }
     if (!n) return;
     if (ev.key === "Enter" && ev.altKey) { const it = items[sel.idx]; if (it?.kind === "game") showProps(it.g); return; }
-    if (ev.key === "Enter") { open(sel.idx); return; }
+    if (ev.key === "a" && ev.ctrlKey) { ev.preventDefault(); setSel(range(0, n - 1), Math.max(sel.idx, 0)); return; }
+    if (ev.key === "Enter") { if (sel.set.size > 1) openMany(selectedAll(), opts); else open(sel.idx); return; }
     const vertical = view === "details" || view === "list";
     const keys = { ArrowRight: view === "details" ? 0 : 1, ArrowLeft: view === "details" ? 0 : -1, Home: -1e9, End: 1e9 };
     if (ev.key in keys || ev.key === "ArrowDown" || ev.key === "ArrowUp") {
@@ -543,7 +614,8 @@ function renderItems(container, items, view, opts) {
           if (Math.abs(r.left - cur.left) < 4 && (down ? r.top > cur.top : r.top < cur.top)) { i = k; break; }
         }
       }
-      select(i);
+      if (ev.shiftKey && sel.anchor >= 0) setSel(range(sel.anchor, i), i, true);
+      else select(i);
       return;
     }
     if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey) {
@@ -557,7 +629,37 @@ function renderItems(container, items, view, opts) {
       }
     }
   };
-  return { select, selected: () => items[sel.idx] };
+  return { select, selected: () => (sel.set.has(sel.idx) ? items[sel.idx] : undefined), selectedAll };
+}
+
+// Opening several: folders in windows of their own; more than three games asks first
+function openMany(its, opts) {
+  const go = () => its.forEach((it) => (it.kind === "folder" ? openFolder(it.node) : opts.onOpen(it)));
+  const games = its.filter((it) => it.kind === "game" && !it.binned).length;
+  if (games > 3) msgBox("Open", `Start ${games} games at once?`, "question", [["&Yes", go, true], ["&No"]]);
+  else go();
+}
+// The right-click menu for several selected items
+function itemsMenu(its, opts) {
+  const binned = its.filter((it) => it.binned).map((it) => it.g);
+  if (binned.length === its.length) {
+    return [{ label: "R&estore", bold: true, action: () => binned.forEach((g) => restoreShortcut(g.id)) }, { sep: true },
+      { label: "Cu&t", disabled: true }, { sep: true }, { label: "&Delete", action: () => emptyBin(binned.map((g) => g.id)) },
+      { sep: true }, { label: "P&roperties", disabled: true }];
+  }
+  const games = its.filter((it) => it.kind === "game" && !it.binned).map((it) => it.g);
+  const allFav = games.length && games.every((g) => isFav(g.id));
+  return [
+    { label: "&Open", bold: true, action: () => openMany(its, opts) },
+    ...(games.length ? [
+      allFav ? { label: "Remove from F&avorites", action: () => setFavs(games.map((g) => g.id), false) }
+        : { label: "Add to F&avorites", action: () => setFavs(games.map((g) => g.id), true) },
+      { sep: true },
+      { label: "Se&nd To", sub: () => [{ label: "Desktop (create shortcut)", icon: "showdesk", action: () => games.forEach((g) => addShortcut(g.id)) }] },
+    ] : []),
+    { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
+    { sep: true }, { label: "P&roperties", disabled: true },
+  ];
 }
 
 function itemMenu(it, opts) {
@@ -911,9 +1013,9 @@ function openFolder(node) {
         : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
         : undefined,
       onOpen: (it) => openItem(it),
-      onSelect: (it) => {
-        describe(it);
-        $(".s1", W.body).textContent = it ? (it.kind === "game" ? `${COLL_TYPE[it.g.c]}${it.g.y ? ", " + it.g.y : ""}${it.g.r ? " - plays in " + RUNS_TEXT(it.g) : ""}`
+      onSelect: (it, n) => {
+        describe(n > 1 ? null : it);
+        $(".s1", W.body).textContent = n > 1 ? `${n} object(s) selected` : it ? (it.kind === "game" ? `${COLL_TYPE[it.g.c]}${it.g.y ? ", " + it.g.y : ""}${it.g.r ? " - plays in " + RUNS_TEXT(it.g) : ""}`
           : it.kind === "file" ? `${ftype(it.ext).type}${it.size != null && it.src === "x" ? ", " + fmtSize(it.size) : ""}` : itemName(it)) : `${items.length} object(s)`;
       },
       onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; render(); },
@@ -2145,6 +2247,14 @@ function demo() {
     const dk = $("#desktop"), r = dk.getBoundingClientRect();
     dk.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.left + 140, clientY: r.top + 260 }));
     dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 20, clientY: r.top + 100 }));
+  }
+  if (d === "foldersel") {
+    const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
+    setTimeout(() => {
+      const c = $(".content", W.body), r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.right - 6, clientY: r.top + 6 }));
+      dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 160, clientY: r.top + 150 }));
+    }, 300);
   }
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }

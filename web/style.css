@@ -61,6 +61,7 @@ body:not(.booted) #desktop { visibility: hidden; }
 .dicon.sel.focus .lb .short { display: none; }
 .dicon.sel.focus .lb .full { display: block; background: #000080; outline: 1px dotted #ff0; outline-offset: -1px; }
 /* the selection box: a dotted line that inverts what's under it, as Windows 98 drew it */
+.marquee.fixed { position: fixed; z-index: 9600; }
 .marquee { position: absolute; z-index: 2; pointer-events: none; border: 1px dotted #fff; mix-blend-mode: difference; box-sizing: border-box; }
 .icw { position: relative; display: inline-block; line-height: 0; flex: none; }
 .icw .ov { position: absolute; left: 0; bottom: 0; }
@@ -222,7 +223,7 @@ body:not(.booted) #taskbar { display: none; }
 .view-thumbs .thumb img.art { max-width: 96px; max-height: 96px; image-rendering: auto; }
 .view-thumbs .item .lb { max-height: 30px; overflow: hidden; word-break: break-word; padding: 0 1px 1px; }
 .item.sel .lb { background: #000080; color: #fff; }
-.content:focus .item.sel .lb, .content:focus tr.sel .lb { outline: 1px dotted #ff0; outline-offset: -1px; }
+.content:focus .item.sel.focus .lb, .content:focus tr.sel.focus .lb { outline: 1px dotted #ff0; outline-offset: -1px; }
 .item.sel .thumb { box-shadow: 0 0 0 2px #000080; }
 table.details { border-collapse: collapse; min-width: 100%; table-layout: fixed; }
 table.details th { position: sticky; top: 0; z-index: 1; background: #c0c0c0; font-weight: normal; text-align: left;
@@ -328,9 +329,9 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 /* Folder icon names: two lines and "..." (cut in app.js); the selected one shows in full */
 .view-large .item .lb, .view-thumbs .item .lb { max-height: none; overflow: visible; }
 .item .lb .full { display: none; }
-.item.sel { position: relative; z-index: 1; }
-.item.sel .lb .short { display: none; }
-.item.sel .lb .full { display: inline; }
+.item.sel.focus { position: relative; z-index: 1; }
+.item.sel.focus .lb .short { display: none; }
+.item.sel.focus .lb .full { display: inline; }
 
 /* Games Setup */
 .setlist { height: 140px; margin-top: 6px; }

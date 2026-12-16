@@ -159,26 +159,64 @@ async function setupGame(id) {
 const isExo = (g) => !OURS.includes(g.c);
 // Uninstall: what eXo's setup does, without its questions. The game's unzipped folder goes; an eXoDOS
 // game's saves and settings can be kept in eXoDOS\!save first (eXo's install offers them back).
-async function uninstallGame(g, done) {
-  let info;
-  try { info = await api("/api/uninstall?id=" + encodeURIComponent(g.id)); }
-  catch (e) { return msgBox("Uninstall", esc(e.message), "error"); }
-  const W = dialog("Confirm Uninstall", `<div class="msg">${img("question", 32)}<div class="t">
-      Are you sure you want to remove '${esc(g.t)}' and all of its components?
-      <div style="margin-top:8px">The folder ${esc(info.dir)} is deleted, as eXo's uninstall does.</div>
-      ${info.canBackup ? `<label class="wizopt"><input type="checkbox" class="bk" checked><span>Keep my saves and settings for this game (in eXoDOS\\!save${info.hasSave ? ", in place of the ones kept before" : ""}). Installing it again offers them back.</span></label>` : ""}
-    </div></div>`, [["&Yes", async () => {
+async function uninstallGame(g, done) { return uninstallGames([g], done); }
+// Several at once: one question, then a progress window as the folders go
+async function uninstallGames(gs, done) {
+  gs = gs.filter((g) => isExo(g) && g.i);
+  if (!gs.length) return;
+  const infos = [];
+  for (const g of gs) {
+    try { infos.push({ g, ...(await api("/api/uninstall?id=" + encodeURIComponent(g.id))) }); }
+    catch (e) { if (gs.length === 1) return msgBox("Uninstall", esc(e.message), "error"); }
+  }
+  if (!infos.length) return;
+  const one = infos.length === 1 ? infos[0] : null;
+  const backups = infos.filter((x) => x.canBackup);
+  const names = infos.slice(0, 8).map((x) => esc(x.g.t)).join("<br>") + (infos.length > 8 ? `<br>and ${infos.length - 8} more` : "");
+  const keep = !backups.length ? "" : one
+    ? `Keep my saves and settings for this game (in eXoDOS\\!save${one.hasSave ? ", in place of the ones kept before" : ""}). Installing it again offers them back.`
+    : `Keep the saves and settings of the eXoDOS games among them (${backups.length}, in eXoDOS\\!save). Installing one again offers them back.`;
+  const W = dialog(one ? "Confirm Uninstall" : "Confirm Multiple Uninstall", `<div class="msg">${img("question", 32)}<div class="t">
+      ${one ? `Are you sure you want to remove '${esc(one.g.t)}' and all of its components?
+        <div style="margin-top:8px">The folder ${esc(one.dir)} is deleted, as eXo's uninstall does.</div>`
+      : `Are you sure you want to remove these ${infos.length} games and all of their components?
+        <div class="sunken" style="margin-top:8px;padding:3px 5px;max-height:130px;overflow:auto;background:#fff">${names}</div>
+        <div style="margin-top:8px">Their folders are deleted, as eXo's uninstall does.</div>`}
+      ${keep ? `<label class="wizopt"><input type="checkbox" class="bk" checked><span>${keep}</span></label>` : ""}
+    </div></div>`, [["&Yes", () => {
       if (DEMO) return;      // screenshot checks never remove anything
       const backup = !!$(".bk", W.body)?.checked;
-      document.body.classList.add("hourglass");
-      try { await api("/api/uninstall", { id: g.id, backup }); sound("recycle"); }
-      catch (e) { msgBox("Uninstall", esc(e.message).replace(/\n/g, "<br>"), "error"); }
-      document.body.classList.remove("hourglass");
-      await loadGames().then(() => refreshAll()).catch(() => {});
-      [...WINS].find((w) => w.addRemove)?.refresh?.();
-      done?.();
+      runUninstalls(infos.map((x) => x.g), backup).then(() => done?.());
     }], ["&No", null, true]], { w: 420 });
   sound("default");
+}
+async function runUninstalls(gs, backup) {
+  // one game: the hourglass; more: Windows 98's progress window
+  let P = null;
+  if (gs.length > 1) {
+    P = createWindow({ title: "Uninstall", icon: "addremove", w: 400, h: 100, dialog: true, resizable: false });
+    P.body.innerHTML = `<div class="dlgbody"><div style="display:flex;gap:12px;align-items:flex-start">${img("setupapp", 32)}
+      <div style="flex:1"><div class="u1">&nbsp;</div><div class="u2" style="margin-top:4px">&nbsp;</div></div></div>
+      <div class="progbar sunken" style="margin-top:12px"><div></div></div></div>`;
+    centre(P);
+  }
+  document.body.classList.add("hourglass");
+  const failed = [];
+  for (let i = 0; i < gs.length; i++) {
+    if (P) {
+      $(".u1", P.body).textContent = `Removing ${gs[i].t}...`;
+      $(".u2", P.body).textContent = `Game ${i + 1} of ${gs.length}`;
+      $(".progbar > div", P.body).style.width = Math.round(i / gs.length * 100) + "%";
+    }
+    try { await api("/api/uninstall", { id: gs[i].id, backup }); }
+    catch (e) { failed.push(`${esc(gs[i].t)}: ${esc(e.message).replace(/\n/g, "<br>")}`); }
+  }
+  P?.close();
+  document.body.classList.remove("hourglass");
+  await loadGames().then(() => refreshAll()).catch(() => {});
+  [...WINS].find((w) => w.addRemove)?.refresh?.();
+  if (failed.length) msgBox("Uninstall", (gs.length > 1 ? `${gs.length - failed.length} of ${gs.length} games were removed.<br><br>` : "") + failed.join("<br><br>"), "error");
+  else sound("recycle");
 }
 // What a double-click does: the menu's bold item
 const openGame = (g) => (g.i || !isExo(g) ? launch(g.id) : setupGame(g.id));
@@ -687,6 +725,7 @@ function itemsMenu(its, opts) {
   }
   const games = its.filter((it) => it.kind === "game" && !it.binned).map((it) => it.g);
   const allFav = games.length && games.every((g) => isFav(g.id));
+  const removable = games.filter((g) => isExo(g) && g.i);
   return [
     { label: "&Open", bold: true, action: () => openMany(its, opts) },
     ...(games.length ? [
@@ -695,6 +734,7 @@ function itemsMenu(its, opts) {
       { sep: true },
       { label: "Se&nd To", sub: () => [{ label: "Desktop (create shortcut)", icon: "showdesk", action: () => games.forEach((g) => addShortcut(g.id)) }] },
     ] : []),
+    ...(removable.length ? [{ sep: true }, { label: `U&ninstall${removable.length > 1 ? ` ${removable.length} Games` : ""}...`, action: () => uninstallGames(removable) }] : []),
     { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
     { sep: true }, { label: "P&roperties", disabled: true },
   ];
@@ -2452,6 +2492,7 @@ function demo() {
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
   if (d === "uninstall") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) uninstallGame(g); }
+  if (d === "uninstallmany") uninstallGames(GAMES.filter((x) => isExo(x) && x.i).slice(0, 5));
   if (d === "gamemenu") {    // a game's right-click menu (Play in Rust-DOS / Play eXo's Way)
     const W = openFolder(child(ROOT, { type: "coll", c: "w9x" }));
     setTimeout(() => {
@@ -2895,34 +2936,43 @@ function showAddRemove() {
   if (old) { old.activate(); return old.el; }
   const W = dialog("Add/Remove Programs Properties", "", [["OK", null, true], ["Cancel"], ["&Apply", false]], { w: 404, icon: "addremove" });
   W.addRemove = true;
-  let sel = -1, list = [];
+  let sel = -1, list = [], picked = new Set(), anchor = -1;
   tabbed(W, ["Install/Uninstall"], [(p) => {
     p.innerHTML = `<div class="msg" style="padding:2px 0 0">${img("addremove", 32)}<div class="t" style="padding-top:0">To install a new game from its CD images or folder, click Install.</div></div>
       <div class="setbtns" style="margin-top:4px">${btnHtml("&Install...", "inst")}</div>
       <div class="etched" style="margin:10px 0"></div>
-      <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game, select it from the list and click Add/Remove.</div></div>
+      <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game, select it from the list and click Add/Remove (Ctrl or Shift picks several).</div></div>
       <div class="listbox sunken arlist" style="height:180px;margin-top:8px" tabindex="0"></div>
       <div class="setbtns">${btnHtml("Add/&Remove...", "rem")}</div>`;
     const box = $(".arlist", p), rem = $(".rem", p);
     const fill = () => {
-      const keep = list[sel]?.id;
+      const keepIds = new Set([...picked].map((i) => list[i]?.id));
       list = ALL.filter((g) => isExo(g) && g.i).sort((a, b) => a.t.localeCompare(b.t));
-      sel = list.findIndex((g) => g.id === keep);
+      picked = new Set(list.map((g, i) => (keepIds.has(g.id) ? i : -1)).filter((i) => i >= 0));
+      sel = picked.size ? Math.min(...picked) : -1;
       // a name in two collections says which is which
       const n = {};
       for (const g of list) n[g.t] = (n[g.t] || 0) + 1;
       const name = (g) => (n[g.t] > 1 ? `${g.t} (${COLL_NAME[g.c]})` : g.t);
-      box.innerHTML = list.length ? list.map((g, i) => `<div class="${i === sel ? "sel" : ""}" data-i="${i}">${img(gameIcon(g), 16)}<span>${esc(name(g))}</span></div>`).join("")
+      box.innerHTML = list.length ? list.map((g, i) => `<div class="${picked.has(i) ? "sel" : ""}" data-i="${i}">${img(gameIcon(g), 16)}<span>${esc(name(g))}</span></div>`).join("")
         : `<div style="color:#808080">(No eXo games are installed.)</div>`;
-      rem.disabled = sel < 0;
+      rem.disabled = !picked.size;
       $$("[data-i]", box).forEach((d) => {
-        d.onmousedown = () => { $$(".sel", box).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = +d.dataset.i; rem.disabled = false; };
+        d.onmousedown = (e) => {
+          const i = +d.dataset.i;
+          if (e.shiftKey && anchor >= 0) { picked = new Set(); for (let j = Math.min(anchor, i); j <= Math.max(anchor, i); j++) picked.add(j); }
+          else if (e.ctrlKey) { picked.has(i) ? picked.delete(i) : picked.add(i); anchor = i; }
+          else { picked = new Set([i]); anchor = i; }
+          sel = i;
+          $$("[data-i]", box).forEach((x) => x.classList.toggle("sel", picked.has(+x.dataset.i)));
+          rem.disabled = !picked.size;
+        };
         d.ondblclick = () => rem.click();
       });
     };
     W.refresh = fill;
     fill();
-    rem.onclick = () => { if (sel >= 0) uninstallGame(list[sel]); };
+    rem.onclick = () => { if (picked.size) uninstallGames([...picked].sort((a, b) => a - b).map((i) => list[i])); };
     $(".inst", p).onclick = () => addGameWizard({}, () => {});
   }]);
   centre(W);

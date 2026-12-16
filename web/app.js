@@ -71,7 +71,7 @@ const COLL_NAME = { own: "CD Games", pc: "PC Games" };
 const COLL_TYPE = { w9x: "Windows 95 Game", w3x: "Windows 3.1 Game", dos: "MS-DOS Game", own: "CD Game", pc: "Windows Game" };
 const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F", pc: "G" };
 const OURS = ["own", "pc"];                       // games we added: Rust-DOS launchers, and PC games
-const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : gameIcon(g));
+const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");

@@ -20,6 +20,7 @@ const W98 = "win98/";
 const sound = (name) => { const a = new Audio(`${W98}sounds/${name}.wav`); a.play().catch(() => {}); return a; };
 
 async function api(path, body) {
+  if (DEMO && body !== undefined) return {};   // screenshot demos never change anything
   const opt = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Token": window.TOKEN }, body: JSON.stringify(body),
   };
@@ -1425,7 +1426,7 @@ function buildTaskbar() {
   };
 }
 function tick() {
-  const now = new Date();
+  const now = DEMO ? new Date(1998, 5, 25, 12, 0) : new Date();   // fixed in demos so screenshots compare
   const c = $("#clock");
   c.textContent = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   c.title = now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });

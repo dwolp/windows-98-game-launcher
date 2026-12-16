@@ -29,6 +29,7 @@ CACHE = HERE / "games-cache.json"
 RECENT = HERE / "recent.json"
 SETTINGS = HERE / "settings.json"
 PORT = int(os.environ.get("DESKTOP98_PORT", "8098"))  # another port for tests
+READONLY = "--read-only" in sys.argv               # screenshot checks: no POST may change anything
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 
 # key, folder name, collection root, platform xml, image platform folder
@@ -146,7 +147,7 @@ def installed(g):
 # --------------------------------------------------------------- box art
 
 _img_index = {}
-_img_lock = threading.Lock()
+_img_lock = {}
 _BAD = re.compile(r"[:'/\\?*\"<>|]")
 _NUM = re.compile(r"-(\d\d)$")
 
@@ -156,7 +157,9 @@ def _norm(s):
 
 
 def _index_for(key):
-    with _img_lock:
+    if key in _img_index:
+        return _img_index[key]
+    with _img_lock.setdefault(key, threading.Lock()):   # one lock a collection: DOS box art doesn't hold up Windows'
         if key in _img_index:
             return _img_index[key]
         idx = {}
@@ -745,6 +748,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self):
         if not self._local() or self.headers.get("X-Token") != TOKEN:
             return self._send(403, {"error": "token"})
+        if READONLY:
+            return self._send(403, {"error": "read-only"})
         n = int(self.headers.get("Content-Length") or 0)
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
@@ -853,6 +858,8 @@ def main():
     GAMES = load_games()
     BY_ID = {g["id"]: g for g in GAMES}
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    for key in dict.fromkeys(c[0] for c in COLLECTIONS):   # box art indexes, ready before the first folder opens
+        threading.Thread(target=_index_for, args=(key,), daemon=True).start()
     if "--no-window" in sys.argv:
         srv_wait = threading.Event()
         srv_wait.wait()

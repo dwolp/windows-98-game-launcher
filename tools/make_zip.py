@@ -38,30 +38,34 @@ closeonexit=true
 exodosin=rustdos
 """
 
-README = """Windows 98 SE - a Windows 98 desktop for the eXo collections and Rust-DOS
-==========================================================================
+README = """Windows 98 SE - a Windows 98 desktop for the eXo collections
+=========================================================
+
+It plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x) and games you add
+yourself. eXo's games start the way eXo starts them; with Rust-DOS they can play in Rust-DOS.
 
 Setting it up on a new computer
 
-1. Rust-DOS: put it anywhere, e.g. E:\\rust-dos\\rust-dos\\rust-dos.exe. Your games, library
-   and notes folders go beside its folder (E:\\rust-dos\\Launchers, library, notes) unless
-   Games Setup > Folders says otherwise.
-   (Bring rust-dos.conf from the old computer if you want Rust-DOS's own settings.)
+1. Your eXo collections: copy or unpack them anywhere.
 
-2. Your eXo collections (eXoWin9x, eXoDOS, eXoWin3x): copy or unpack them anywhere.
+2. Rust-DOS (only if you want it): put it anywhere, e.g. E:\\rust-dos\\rust-dos\\rust-dos.exe.
+   Your games and library folders go beside its folder (E:\\rust-dos\\Launchers, library)
+   unless Games Setup > Folders says otherwise.
+   (Bring rust-dos.conf from the old computer if you want Rust-DOS's own settings.)
 
 3. Unzip this folder anywhere and start "Windows 98 SE.exe" (a desktop shortcut to it is
    handy). It needs Microsoft Edge WebView2, which Windows 11 has.
 
 4. Windows 98 SE Setup opens the first time:
-   - Rust-DOS: pick its folder. If it has no eXo kit, Setup puts the one in kit\\ (in this
-     folder) there as exo-kit\\.
-   - Collections: tick each one you have and pick its folder. Finish writes the kit's
-     kit.ini and switches the collections' games to Rust-DOS (the games lists in exo-kit\\).
+   - How to play eXo's games: eXo's way, or in Rust-DOS (pick its folder). If Rust-DOS's
+     folder has no eXo kit, Setup puts the one in kit\\ (in this folder) there as exo-kit\\.
+   - Collections: tick each one you have and pick its folder. With Rust-DOS, Finish writes
+     the kit's kit.ini and switches the collections' games to Rust-DOS (the games lists in
+     exo-kit\\).
    Cancel, and Setup opens again next time. Later changes: Control Panel > Games Setup.
 
 
-Your settings (wallpaper, favorites, play times...) are kept in this folder
+Your settings (collections, wallpaper, favorites, play times...) are kept in this folder
 (settings.json, recent.json, plays.json, webview\\), so the folder can be moved as a whole.
 """
 

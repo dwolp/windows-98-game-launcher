@@ -2521,7 +2521,8 @@ async function firstRunWizard() {
 function startOver(setupW) {
   const W = dialog("Start Over", `<div class="msg">${img("question", 32)}<div class="t">
       This desktop forgets Rust-DOS's folder, the collections and your PC games, and starts again with Windows 98 SE Setup.
-      <br><br>Nothing on disk changes: the eXo + Rust-DOS kit, eXo's games, Rust-DOS's profiles and the games you added stay where they are.
+      <br><br>The collection folders are also emptied in the eXo + Rust-DOS kit, so any desktop using this Rust-DOS has to add them again.
+      eXo's games, Rust-DOS's profiles and the games you added stay where they are.
       <label class="wizopt" style="margin-top:12px"><input type="checkbox" class="personal"> Also forget favorites, play times, recently played, desktop shortcuts, wallpaper and the other look settings</label>
     </div></div>`, [["&Start Over", async () => {
       const personal = $(".personal", W.el).checked;

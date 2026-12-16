@@ -2305,7 +2305,15 @@ fn post(r: &Req) -> Resp {
         }
         "/api/reset" => {
             // Games Setup > Start Over: forget the folders, the collections shown, the PC games and that
-            // Setup was done, so the next start runs Setup. Nothing on disk outside this app changes.
+            // Setup was done, so the next start runs Setup. The collection folders live in the kit's kit.ini,
+            // so they're emptied there too (every desktop using that Rust-DOS has to add them again).
+            if kit().join("kit.ini").is_file() {
+                for key in KEYS {
+                    if let Err(e) = edit_kit_ini(kit_key(key), "") {
+                        return Resp::err(500, e.to_string());
+                    }
+                }
+            }
             let mut keys = vec!["rustdos", "launchers", "library", "tracker", "hidden", "pc", "setupDone"];
             let personal = data.get("personal").and_then(Value::as_bool).unwrap_or(false);
             if personal {

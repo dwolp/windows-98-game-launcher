@@ -1,6 +1,6 @@
 //! Windows 98 SE: a Windows 98 style desktop for the eXo collections, our Rust-DOS
-//! launchers and PC games. The page (web\) is the same one server.py serves; here a
-//! Tauri window shows it, and the backend answers its /api requests directly.
+//! launchers and PC games. A Tauri (WebView2) window shows the page in web\ (loaded from
+//! disk, so it can change without a build), and the backend answers its /api requests directly.
 //!
 //!   "Windows 98 SE.exe"                    a window (Tauri remembers its size and place)
 //!   "Windows 98 SE.exe" --fullscreen       full screen (also: right-click the desktop > Full Screen, or F11; remembered)

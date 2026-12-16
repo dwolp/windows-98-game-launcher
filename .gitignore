@@ -1,11 +1,8 @@
 # Local state and caches (rebuilt or personal)
-__pycache__/
-edge-profile/
-games-cache.json
 recent.json
 settings.json
 play-log.txt
 shots/
 webview/
-games-cache-rs.json
+games-cache.json
 Windows 98 SE.exe

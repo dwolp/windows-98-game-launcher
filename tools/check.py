@@ -2,9 +2,9 @@
 
     py tools\\check.py            all views
     py tools\\check.py start tip  only these
-    py tools\\check.py --rust     the same, with the Rust (Tauri) backend instead of server.py
 
-Starts a read-only copy of the server on port 8099 (no POST can change
+Builds the app if its Rust code changed, starts a read-only copy of its backend
+("Windows 98 SE.exe" --serve --read-only) on port 8099 (no POST can change
 anything, and app.js blocks writes in demo mode too), opens every demo view in
 headless Edge, waits until it has booted and its pictures and fonts are in,
 and writes shots\\index.html: this run next to the last one, with changed
@@ -29,8 +29,8 @@ from pngdiff import diff         # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "shots"
 PORT = 8099
-RUST = "--rust" in sys.argv          # check the Tauri app's backend (its --serve mode) instead of server.py
-RUST_EXE = ROOT / "tauri" / "target" / "release" / "windows98se.exe"
+TAURI = ROOT / "tauri"
+RUST_EXE = TAURI / "target" / "release" / "windows98se.exe"
 
 # name: (demo, seconds to let the demo's own timers run, compare with the last run?)
 VIEWS = {
@@ -74,12 +74,22 @@ def syntax_checks():
     out = []
     r = subprocess.run(["node", "--check", str(ROOT / "web/app.js")], capture_output=True, text=True)
     out.append(("app.js syntax", r.returncode == 0, r.stderr.strip()))
-    for py in ("server.py", "tools/check.py", "tools/cdp.py"):
+    for py in ("tools/check.py", "tools/cdp.py"):
         try:
             compile((ROOT / py).read_text(encoding="utf-8"), py, "exec")
             out.append((f"{py} syntax", True, ""))
         except SyntaxError as e:
             out.append((f"{py} syntax", False, str(e)))
+    # the backend: cargo builds it again only when its code changed
+    r = subprocess.run(["cargo", "build", "--release"], cwd=TAURI, capture_output=True, text=True)
+    out.append(("Rust build", r.returncode == 0, "\n".join(l for l in r.stderr.splitlines() if l.startswith(("error", "warning")))[-1500:]))
+    app = ROOT / "Windows 98 SE.exe"
+    if r.returncode == 0 and (not app.exists() or RUST_EXE.read_bytes() != app.read_bytes()):
+        try:
+            shutil.copyfile(RUST_EXE, app)
+            out.append(("new build in Windows 98 SE.exe", True, ""))
+        except OSError:
+            out.append(("new build in Windows 98 SE.exe", False, "Windows 98 SE is running: close it and run the check again."))
     return out
 
 
@@ -107,7 +117,7 @@ def start_server():
     env = dict(os.environ, DESKTOP98_PORT=str(PORT), DESKTOP98_SETTINGS=str(test_settings()))
     # its log goes to a file: a pipe nobody reads fills up and stops the server
     log = open(SHOTS / "server.log", "w", encoding="utf-8", errors="replace")
-    cmd = [str(RUST_EXE), "--serve", "--read-only"] if RUST else [sys.executable, "server.py", "--no-window", "--read-only"]
+    cmd = [str(RUST_EXE), "--serve", "--read-only"]
     proc = subprocess.Popen(cmd, cwd=ROOT, env=env,
                             stdout=log, stderr=subprocess.STDOUT, creationflags=0x08000000)
     for _ in range(240):                      # the first start may rebuild the games cache
@@ -204,7 +214,7 @@ def write_index(rows):
 
 
 if __name__ == "__main__":
-    want = [a for a in sys.argv[1:] if a != "--rust"] or list(VIEWS)
+    want = sys.argv[1:] or list(VIEWS)
     unknown = [n for n in want if n not in VIEWS]
     if unknown:
         raise SystemExit("unknown view(s): %s. Known: %s" % (", ".join(unknown), ", ".join(VIEWS)))

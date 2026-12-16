@@ -1,5 +1,5 @@
-//! The desktop's backend: what server.py did, the same /api addresses, for the window
-//! (Tauri's w98:// protocol) and for the screenshot check (--serve, plain HTTP).
+//! The desktop's backend (it was server.py, in Python, until 2026-12-16): the /api addresses
+//! the page uses, for the window (Tauri's w98:// protocol) and the screenshot check (--serve, plain HTTP).
 
 use crate::util::*;
 use crate::win;
@@ -162,7 +162,7 @@ pub fn init(home: PathBuf, readonly: bool) {
     };
     let st0 = St {
         web: home.join("web"),
-        cache: home.join("games-cache-rs.json"),
+        cache: home.join("games-cache.json"),
         recent: home.join("recent.json"),
         settings,
         readonly,

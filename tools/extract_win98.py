@@ -101,7 +101,8 @@ def pe_resources(data):
     nsec = struct.unpack_from("<H", data, pe + 6)[0]
     optsize = struct.unpack_from("<H", data, pe + 20)[0]
     opt = pe + 24
-    rva_rsrc = struct.unpack_from("<I", data, opt + 96 + 2 * 8)[0]
+    dirs = opt + (112 if struct.unpack_from("<H", data, opt)[0] == 0x20B else 96)   # PE32+ (64-bit) has a longer header
+    rva_rsrc = struct.unpack_from("<I", data, dirs + 2 * 8)[0]
     secs = []
     for i in range(nsec):
         s = pe + 24 + optsize + i * 40

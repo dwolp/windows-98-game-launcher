@@ -59,6 +59,8 @@ VIEWS = {
     "details":    ("details", 1.5, True),
     "testing":    ("testing", 1.0, True),
     "report":     ("report", 0.8, True),
+    "pcgames":    ("pcgames", 1.0, True),
+    "addpc":      ("addpc", 1.8, True),
     "pipes":      ("pipes", 1.5, False),
     "flying":     ("flying", 1.5, False),
     "text3d":     ("text3d", 1.5, False),
@@ -83,8 +85,23 @@ def get(path, timeout=5):
         return r.read()
 
 
+def test_settings():
+    """A copy of settings.json for the check, with two sample PC games (Windows' own programs)."""
+    try:
+        st = json.loads((ROOT / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    win = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    edge = Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft/Edge/Application/msedge.exe"
+    st["pc"] = [{"id": "sample-notepad", "t": "Notepad (sample)", "y": "", "app": str(win / "notepad.exe")},
+                {"id": "sample-edge", "t": "Edge (sample)", "y": "", "app": str(edge)}]
+    f = SHOTS / "settings.json"
+    f.write_text(json.dumps(st), encoding="utf-8")
+    return f
+
+
 def start_server():
-    env = dict(os.environ, DESKTOP98_PORT=str(PORT))
+    env = dict(os.environ, DESKTOP98_PORT=str(PORT), DESKTOP98_SETTINGS=str(test_settings()))
     # its log goes to a file: a pipe nobody reads fills up and stops the server
     log = open(SHOTS / "server.log", "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen([sys.executable, "server.py", "--no-window", "--read-only"], cwd=ROOT, env=env,

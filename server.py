@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web"
 CACHE = HERE / "games-cache.json"
 RECENT = HERE / "recent.json"
-SETTINGS = HERE / "settings.json"
+SETTINGS = Path(os.environ.get("DESKTOP98_SETTINGS") or HERE / "settings.json")   # the check uses a copy
 PORT = int(os.environ.get("DESKTOP98_PORT", "8098"))  # another port for tests
 READONLY = "--read-only" in sys.argv               # screenshot checks: no POST may change anything
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
@@ -149,6 +149,14 @@ def _own_launchers():
     return games
 
 
+OURS = ("own", "pc")    # games we added ourselves: Rust-DOS launchers, and PC games that run on this Windows
+
+
+def _pc_games():
+    return [{"id": f"pc:{x['id']}", "c": "pc", "t": x["t"], "y": x.get("y", ""), "g": "PC Games", "d": "", "p": "",
+             "app": x["app"], "args": x.get("args", ""), "notes": ""} for x in read_settings().get("pc", [])]
+
+
 def _sources():
     out = ["v2 (manuals)", str(OWN_LAUNCHERS)]
     for _, _, root, platform in COLLECTIONS:
@@ -163,7 +171,7 @@ def load_games(rebuild=False):
         try:
             data = json.loads(CACHE.read_text(encoding="utf-8"))
             if data.get("sources") == src:
-                data["games"] = [g for g in data["games"] if g["c"] != "own"] + _own_launchers()
+                data["games"] = [g for g in data["games"] if g["c"] not in OURS] + _own_launchers() + _pc_games()
                 return data["games"]
         except (ValueError, KeyError):
             pass
@@ -172,7 +180,7 @@ def load_games(rebuild=False):
         if (root / "Data" / "Platforms" / f"{platform}.xml").exists():
             games += _read_platform(key, root, platform)
     CACHE.write_text(json.dumps({"sources": src, "games": games}), encoding="utf-8")
-    return games + _own_launchers()
+    return games + _own_launchers() + _pc_games()
 
 
 GAMES = []
@@ -182,7 +190,7 @@ BY_ID = {}
 def installed(g):
     """eXo unpacks a game beside its !win9x / !dos / !win3x folder:
     eXo/eXoDOS/!dos/jinxter/x.bat -> eXo/eXoDOS/jinxter (the kit checks the same)."""
-    if g["c"] == "own":
+    if g["c"] in OURS:
         return True
     parts = Path(g["app"]).parent.parts
     for i, part in enumerate(parts):
@@ -234,7 +242,7 @@ def _index_for(key):
 
 
 def image_for(game):
-    if game["c"] == "own":
+    if game["c"] in OURS:
         return None
     idx = _index_for(game["c"])
     for k in (_norm(game["t"]), _norm(f"{game['t']} ({game['y']})")):
@@ -341,7 +349,7 @@ def step_aside():
 def setup_bat(g):
     """eXo's Install.bat beside the game's launch .bat: it installs the game, or (once
     installed) offers eXo's setup menu, Configure settings or Uninstall the game."""
-    if g["c"] == "own":
+    if g["c"] in OURS:
         return None
     folder = Path(g["app"]).parent
     try:
@@ -387,7 +395,7 @@ def game_flags(g):
 
 
 def extras_dir(g):
-    return None if g["c"] == "own" else Path(g["app"]).parent / "Extras"
+    return None if g["c"] in OURS else Path(g["app"]).parent / "Extras"
 
 
 def inside(base, rel):
@@ -540,6 +548,8 @@ def runs_in(g):
     rd = Rust-DOS, exo = eXo's DOSBox(-X), '' = not installed."""
     if g["c"] == "own":
         return "rd"
+    if g["c"] == "pc":
+        return "pc"
     if not installed(g):
         return ""
     k = kit_state(g)
@@ -666,7 +676,9 @@ def setup_info():
                       "installed": sum(1 for g in games if installed(g))})
     own = []
     for g in GAMES:
-        if g["c"] == "own":
+        if g["c"] == "pc":
+            own.append({"id": g["id"], "file": "", "name": g["t"], "pc": True, "app": g["app"], "needsProgram": False})
+        elif g["c"] == "own":
             conf = own_profile(g)
             own.append({"file": Path(g["app"]).name, "name": g["t"], "profile": conf.stem if conf else "",
                         "needsProgram": bool(conf and NEEDS_PROGRAM in conf.read_text(encoding="utf-8", errors="replace"))})
@@ -683,7 +695,7 @@ def problems():
     for key, name, root, platform in COLLECTIONS:
         if not (root / "Data" / "Platforms" / f"{platform}.xml").is_file():
             out.append(f"{name}: no collection in {root}.")
-    if not COLLECTIONS and not any(g["c"] == "own" for g in GAMES):
+    if not COLLECTIONS and not any(g["c"] in OURS for g in GAMES):
         out.append("No games yet.")
     return out
 
@@ -859,6 +871,8 @@ def add_game(data):
     year = data.get("year", "").strip()
     if not name or not d.is_dir():
         raise ValueError("Give the game a name and a folder.")
+    if data.get("mode") == "native":
+        return add_pc_game(d, name, year, data.get("program", ""), data.get("args", ""))
     bat = OWN_LAUNCHERS / f"{_safe_name(name)} (Rust-DOS).bat"
     if bat.exists():
         raise ValueError(f"There's a game named '{name}' already ({bat.name}).")
@@ -1124,6 +1138,41 @@ def open_draft(name):
     open_with_windows(f, program="notepad.exe")
 
 
+_exe_icons = {}
+
+
+def exe_icon(path, size):
+    """The program's first icon at this size (the most colours), as an .ico; None if it has none."""
+    key = (str(path), size)
+    if key not in _exe_icons:
+        sys.path.insert(0, str(HERE / "tools"))
+        import struct
+        from extract_win98 import resources
+        ico = None
+        try:
+            res = resources(Path(path))
+            icons, groups = res.get(3, {}), res.get(14, {})
+            for grp in groups.values():
+                count = struct.unpack_from("<HHH", grp, 0)[2]
+                imgs = []
+                for i in range(count):
+                    w, h, colors, _, planes, bpp, _size, iid = struct.unpack_from("<BBBBHHIH", grp, 6 + i * 14)
+                    if iid in icons:
+                        imgs.append((w or 256, h or 256, colors, planes, bpp, icons[iid]))
+                if not imgs:
+                    continue
+                # this size if it's there, else the smallest bigger one, else the biggest
+                fit = [im for im in imgs if im[0] == size] or sorted([im for im in imgs if im[0] > size], key=lambda im: im[0])[:1] \
+                    or sorted(imgs, key=lambda im: -im[0])[:1]
+                w, h, colors, planes, bpp, blob = max(fit, key=lambda im: im[4])
+                ico = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", w % 256, h % 256, colors, 0, planes, bpp, len(blob), 22) + blob
+                break
+        except (OSError, ValueError, struct.error, IndexError):
+            ico = None
+        _exe_icons[key] = ico
+    return _exe_icons[key]
+
+
 class SHFILEOPSTRUCTW(ctypes.Structure):
     _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
                 ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
@@ -1137,7 +1186,34 @@ def recycle(path):
         raise OSError(f"Couldn't move '{path.name}' to the Recycle Bin.")
 
 
-def remove_game(file):
+def add_pc_game(d, name, year, rel, args=""):
+    """A Windows game that runs on this PC: only remembered in settings.json, nothing is written to the game."""
+    prog = (d / rel).resolve()
+    if not rel or not prog.is_file() or d.resolve() not in prog.parents:
+        raise ValueError("Pick the game's program.")
+    if prog.suffix.lower() not in (".exe", ".bat", ".cmd", ".lnk", ".url"):
+        raise ValueError("Pick a program (.exe) for the game.")
+    pcs = read_settings().get("pc", [])
+    if any(x["t"].lower() == name.lower() for x in pcs):
+        raise ValueError(f"There's a PC game named '{name}' already.")
+    gid = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "game"
+    while any(x["id"] == gid for x in pcs):
+        gid += "-2"
+    pcs.append({"id": gid, "t": name, "y": year, "app": str(prog), "args": args})
+    write_settings(pc=pcs)
+    reload_games()
+    return {"id": f"pc:{gid}", "pc": True}
+
+
+def remove_game(file, gid=""):
+    if gid.startswith("pc:"):
+        pcs = read_settings().get("pc", [])
+        left = [x for x in pcs if f"pc:{x['id']}" != gid]
+        if len(left) == len(pcs):
+            raise FileNotFoundError("There's no such PC game.")
+        write_settings(pc=left)
+        reload_games()
+        return
     bat = OWN_LAUNCHERS / Path(file).name
     if bat.suffix.lower() != ".bat" or not bat.is_file():
         raise FileNotFoundError(f"There's no '{file}' in {OWN_LAUNCHERS}.")
@@ -1256,7 +1332,7 @@ class Handler(BaseHTTPRequestHandler):
             for g in GAMES:
                 m, x = game_flags(g)
                 slim.append({**{k: g[k] for k in ("id", "c", "t", "y", "g", "d", "p")}, "i": installed(g),
-                             "m": m, "x": x, "r": runs_in(g) if g["c"] != "own" else "rd",
+                             "m": m, "x": x, "r": runs_in(g) if g["c"] not in OURS else ("rd" if g["c"] == "own" else "pc"),
                              "me": os.path.splitext(g.get("man", ""))[1].lower() if m else "",
                              **({"ts": tr["s"], "ti": tr["issues"], "ta": tr["almanac"]} if (tr := tracker_for(g)) else {})})
             return self._send(200, {"games": slim, "recent": read_recent(),
@@ -1276,7 +1352,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "app": g["app"]})
         if u.path == "/api/runs":
             g = BY_ID.get(q.get("id", [""])[0])
-            if not g or g["c"] == "own":
+            if not g or g["c"] in OURS:
                 return self._send(404, {"error": "not an eXo game"})
             return self._send(200, {**kit_state(g), "runs": runs_in(g), "busy": apply_state["busy"],
                                     "error": apply_state["error"], "list": LIST_FILE[g["c"]]})
@@ -1303,6 +1379,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/ping":
             last_ping = time.time()
             return self._send(200, {"ok": True})
+        if u.path == "/exeicon":
+            g = BY_ID.get(q.get("id", [""])[0])
+            ico = exe_icon(g["app"], int(q.get("s", ["32"])[0])) if g and g["c"] == "pc" else None
+            if not ico:
+                return self._send(404, b"", "text/plain")    # the page falls back to the generic icon
+            return self._send(200, ico, "image/x-icon", cache=True)
         if u.path == "/img":
             g = BY_ID.get(q.get("id", [""])[0])
             p = image_for(g) if g else None
@@ -1351,14 +1433,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, setup_info())
             if u.path == "/api/report":
                 g = BY_ID.get(data.get("id", ""))
-                if not g:
-                    raise KeyError("unknown game")
+                if not g or g["c"] == "pc":
+                    raise KeyError("not a Rust-DOS game")
                 return self._send(200, report_draft(g, data.get("what", "")))
             if u.path == "/api/opendraft":
                 open_draft(data.get("name", ""))
                 return self._send(200, {"ok": True})
             if u.path == "/api/removegame":
-                remove_game(data.get("file", ""))
+                remove_game(data.get("file", ""), data.get("id", ""))
                 return self._send(200, setup_info())
         except (ValueError, OSError, KeyError, subprocess.TimeoutExpired) as e:
             return self._send(400, {"error": str(e)})
@@ -1373,9 +1455,9 @@ class Handler(BaseHTTPRequestHandler):
                 path = Path(g["app"])
             if not path.exists():
                 return self._send(404, {"error": f"Cannot find '{path}'."})
-            # Like a double-click in Explorer, started in the .bat's own folder.
+            # Like a double-click in Explorer, started in the program's own folder.
             try:
-                os.startfile(str(path), "open", "", str(path.parent))
+                os.startfile(str(path), "open", g.get("args", "") if gid != "rustdos" else "", str(path.parent))
             except OSError as e:
                 return self._send(500, {"error": f"Could not start '{path.name}': {e}"})
             step_aside()
@@ -1396,7 +1478,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if u.path == "/api/runs":               # Properties > Rust-DOS
             g = BY_ID.get(data.get("id", ""))
-            if not g or g["c"] == "own":
+            if not g or g["c"] in OURS:
                 return self._send(404, {"error": "not an eXo game"})
             if apply_state["busy"]:
                 return self._send(409, {"error": "The games list is still being applied. Try again in a moment."})

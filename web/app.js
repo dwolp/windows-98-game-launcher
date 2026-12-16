@@ -47,11 +47,13 @@ const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104"
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
 function icoUrl(key, size = 32) {
   if (key === "rustdos") return RUSTDOS_URL;
+  if (key.startsWith("exe:")) return `/exeicon?id=${encodeURIComponent(key.slice(4))}&s=${size}`;
   const n = ICO[key] || key;
   return `${W98}icons/${n}${size === 16 && NO16.has(n) ? "" : "-" + size}.ico`;
 }
 const img = (key, size = 32, attrs = "") =>
-  `<img src="${icoUrl(key, size)}" width="${size}" height="${size}" draggable="false" alt="" ${attrs}>`;
+  `<img src="${icoUrl(key, size)}" width="${size}" height="${size}" draggable="false" alt="" ${attrs}` +
+  `${key.startsWith("exe:") ? ` onerror="this.onerror=null;this.src='${icoUrl("app", size)}';this.parentNode.style.setProperty('--u','url(${icoUrl("app", size)})')"` : ""}>`;
 // An icon that turns blue-dithered when selected, as Windows 98 draws it.
 function icw(key, size = 32, shortcut = false, badge = false) {
   const u = icoUrl(key, size);
@@ -64,10 +66,12 @@ const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
 // ------------------------------------------------------------------ games
 let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [];
 let showAll = store.get("showAll", false);
-const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd" };
-const COLL_NAME = { own: "CD Games" };
-const COLL_TYPE = { w9x: "Windows 95 Game", w3x: "Windows 3.1 Game", dos: "MS-DOS Game", own: "CD Game" };
-const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F" };
+const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd", pc: "app" };
+const COLL_NAME = { own: "CD Games", pc: "PC Games" };
+const COLL_TYPE = { w9x: "Windows 95 Game", w3x: "Windows 3.1 Game", dos: "MS-DOS Game", own: "CD Game", pc: "Windows Game" };
+const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F", pc: "G" };
+const OURS = ["own", "pc"];                       // games we added: Rust-DOS launchers, and PC games
+const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : gameIcon(g));
 
 async function loadGames() {
   const data = await api("/api/games");
@@ -79,7 +83,7 @@ async function loadGames() {
 function applyFilter() { GAMES = showAll ? ALL : ALL.filter((g) => g.i); }
 function setShowAll(v) { showAll = v; store.set("showAll", v); applyFilter(); refreshAll(); }
 const gamesOf = (c) => GAMES.filter((g) => g.c === c);
-const allColls = () => [...COLLS.map(([c]) => c), "own"];
+const allColls = () => [...COLLS.map(([c]) => c), "own", "pc"];
 
 // Screenshot checks (#demo=...) never start anything
 const DEMO = /demo=/.test(location.hash);
@@ -104,7 +108,7 @@ async function setupGame(id) {
   try { await api("/api/setup", { id }); }
   catch (e) { msgBox("Error", esc(e.message), "error"); }
 }
-const isExo = (g) => g.c !== "own";
+const isExo = (g) => !OURS.includes(g.c);
 // What a double-click does: the menu's bold item
 const openGame = (g) => (g.i || !isExo(g) ? launch(g.id) : setupGame(g.id));
 function gameOpenItems(g) {
@@ -167,7 +171,7 @@ function folderItems(n) {
   }
 }
 const itemName = (it) => (it.kind === "game" ? it.g.t : it.kind === "folder" ? nodeName(it.node) : it.name);
-const itemIcon = (it) => (it.kind === "game" ? COLL_ICON[it.g.c] : it.kind === "folder" ? nodeIcon(it.node)
+const itemIcon = (it) => (it.kind === "game" ? gameIcon(it.g) : it.kind === "folder" ? nodeIcon(it.node)
   : it.kind === "file" ? (it.ext === "bat" || it.ext === "cmd" ? "dos" : ftype(it.ext).icon) : it.icon);
 
 function sortItems(items, key, desc) {
@@ -183,7 +187,7 @@ function sortItems(items, key, desc) {
 // Our test tracker's verdict (notes\Game test tracker.md), for the games in it
 const TESTED = { ok: "Works", fix: "Works with a fix", bad: "Has issues", test: "Being tested" };
 const testedText = (g) => !g.ts ? "" : TESTED[g.ts] + (g.ta ? ` (almanac #${g.ta})` : g.ti?.length ? ` (${g.ti.map((n) => "#" + n).join(", ")})` : "");
-const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", r98: "Rust-DOS, Windows 98", rd: "Rust-DOS",
+const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", r98: "Rust-DOS, Windows 98", rd: "Rust-DOS", pc: "This PC's Windows",
   exo: g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
 const collNode = (c) => child(ROOT, { type: "coll", c });
 const gameNode = (g) => child(collNode(g.c), { type: "game", g });
@@ -196,7 +200,7 @@ async function loadExtras(n) {
 }
 function gameFolderItems(g) {
   const out = [];
-  if (g.i || !isExo(g)) out.push({ kind: "action", name: `Play ${g.t}`, icon: COLL_ICON[g.c], open: () => launch(g.id),
+  if (g.i || !isExo(g)) out.push({ kind: "action", name: `Play ${g.t}`, icon: gameIcon(g), open: () => launch(g.id),
     desc: g.r ? `Plays in ${RUNS_TEXT(g)}.` : "" });
   else out.push({ kind: "action", name: `Install ${g.t}`, icon: "setupapp", open: () => setupGame(g.id), desc: "Installs the game with eXo's setup." });
   if (g.m) out.push({ kind: "file", g, src: "m", rel: "", name: `${g.t} Manual${g.me}`, ext: g.me.slice(1) });
@@ -371,7 +375,7 @@ function openMediaPlayer(list, start) {
 }
 function gameSubmenu(g) {
   const out = [];
-  if (g.i) out.push({ label: `Play ${g.t}`, icon: COLL_ICON[g.c], action: () => launch(g.id) });
+  if (g.i) out.push({ label: `Play ${g.t}`, icon: gameIcon(g), action: () => launch(g.id) });
   else out.push({ label: `Install ${g.t}`, icon: "setupapp", action: () => setupGame(g.id) });
   if (g.m) out.push({ label: `${g.t} Manual`, icon: ftype(g.me.slice(1)).icon, action: () => openManual(g) });
   if (g.x) out.push({ label: "Extras", icon: "folder", action: () => openFolder(extrasNode(g)) });
@@ -432,7 +436,7 @@ function renderItems(container, items, view, opts) {
       const d = el("div", "item");
       const lw = view === "thumbs" ? 108 : view === "large" ? 71 : 0;
       const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
-      if (view === "thumbs" && it.kind === "game" && it.g.c !== "own") {
+      if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
         d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="/img?id=${encodeURIComponent(it.g.id)}" alt=""
           onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
       } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
@@ -525,7 +529,7 @@ function itemMenu(it, opts) {
     ...gameOpenItems(g),
     ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g)) }] : []),
     ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
-    { label: "Report a Pro&blem...", action: () => reportProblem(g) },
+    ...(g.c !== "pc" ? [{ label: "Report a Pro&blem...", action: () => reportProblem(g) }] : []),
     { label: "&Quick View", disabled: true },
     { sep: true },
     { label: "Se&nd To", sub: () => [
@@ -785,7 +789,7 @@ function openFolder(node) {
     if (!it && n.type === "game") {
       const g = n.g;
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${g.ts ? "<br>Tested: " + esc(testedText(g)) : ""}`;
-      if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+      if (!OURS.includes(g.c)) h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
     } else if (!it) {
       if (n.type === "coll") h += `${gamesOf(n.c).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
       h += "Select an item to view its description.";
@@ -797,7 +801,7 @@ function openFolder(node) {
     } else if (it.kind === "game") {
       const g = it.g;
       h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${g.ts ? "<br>Tested: " + esc(testedText(g)) : ""}`;
-      if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+      if (!OURS.includes(g.c)) h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
       h += `<div class="desc"></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         const d = $(".desc", wv);
@@ -917,7 +921,7 @@ function refreshAll(what) { for (const w of OPEN_FOLDERS) w.refresh(what); if (w
 function gameRows(list) {
   const rows = (gs) => gs.sort((a, b) => a.t.localeCompare(b.t)).map((g) => (isExo(g)
     ? { label: g.t, icon: "programs", sub: () => gameSubmenu(g) }
-    : { label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) }));
+    : { label: g.t, icon: gameIcon(g), action: () => launch(g.id) }));
   if (list.length <= 60) return rows(list);
   const groups = {};
   for (const g of list) {
@@ -928,7 +932,7 @@ function gameRows(list) {
 }
 function favoritesMenu() {
   const s = store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean);
-  return s.length ? s.map((g) => ({ label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) })) : [{ label: "(Empty)", disabled: true }];
+  return s.length ? s.map((g) => ({ label: g.t, icon: gameIcon(g), action: () => launch(g.id) })) : [{ label: "(Empty)", disabled: true }];
 }
 function startItems() {
   return [
@@ -943,7 +947,7 @@ function startItems() {
     { label: "&Documents", icon: "documents", sub: () => {
       const r = RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).slice(0, 15);
       return [{ label: "My Games", icon: "folder", action: () => openFolder(ROOT) }, { sep: true },
-        ...r.map((g) => ({ label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) }))];
+        ...r.map((g) => ({ label: g.t, icon: gameIcon(g), action: () => launch(g.id) }))];
     } },
     { label: "&Settings", icon: "settings", sub: () => [
       { label: "&Control Panel", icon: "control", action: () => openFolder(child(MYCOMP, { type: "control" })) },
@@ -1017,7 +1021,7 @@ function showProps(g) {
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
   tabbed(W, ["General", "Description", ...(isExo(g) ? ["Rust-DOS"] : []), ...(g.ts ? ["Testing"] : [])], [
     (p) => {
-      p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(COLL_ICON[g.c])}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
+      p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(gameIcon(g))}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
         <div class="kv"><div>Type:</div><div>${COLL_TYPE[g.c]}</div><div>Location:</div><div>C:\\My Games\\${esc(COLL_NAME[g.c])}</div>
           <div>Year:</div><div>${esc(g.y || "Unknown")}</div><div>Developer:</div><div>${esc(g.d || "Unknown")}</div>
@@ -1027,7 +1031,7 @@ function showProps(g) {
           ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}${g.ts ? `<div>Tested:</div><div>${esc(testedText(g))}</div>` : ""}</div>`;
     },
     (p) => {
-      p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(COLL_ICON[g.c])}</div>
+      p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(gameIcon(g))}</div>
         <div class="field notes" style="height:250px;flex:1;overflow:auto;white-space:pre-wrap;user-select:text;padding:4px">Loading...</div></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         $(".notes", p).textContent = info.notes || "(No description.)";
@@ -1303,7 +1307,7 @@ function renderDesktop() {
     { id: "bin", name: "Recycle Bin", icon: binFull ? "recyclefull" : "recycle", open: () => openFolder({ type: "bin" }), bin: true },
     { id: "rustdos", name: "Rust-DOS Games List", icon: "rustdos", open: () => launch("rustdos") },
     ...store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({
-      id: "g:" + g.id, name: g.t, icon: COLL_ICON[g.c], open: () => openGame(g), game: g,
+      id: "g:" + g.id, name: g.t, icon: gameIcon(g), open: () => openGame(g), game: g,
     })),
   ];
   const pos = store.get("pos", {});
@@ -1807,6 +1811,8 @@ function demo() {
   if (d === "report") reportProblem(GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]);
   if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
+  if (d === "pcgames") openFolder(child(ROOT, { type: "coll", c: "pc" }));
+  if (d === "addpc") { const W = addGameWizard({ dir: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application" }); setTimeout(() => { $(".next", W.body).click(); setTimeout(() => { const r = $("input[value=native]", W.body); if (r) { r.checked = true; r.onchange(); } }, 600); }, 100); }
   if (d === "setup") showGamesSetup();
   if (d === "setupgames") showGamesSetup(1);
   if (d === "setupfolders") showGamesSetup(2);
@@ -1929,9 +1935,10 @@ async function showGamesSetup(tab = 0) {
   const own = (p) => {
     p.insertAdjacentHTML("beforeend", `<div class="msg" style="padding:0 0 10px">${img("gamesetup", 32)}<div class="t" style="padding-top:0">To add a game from its folder, with its CD images or the game installed already, click Add Game.</div></div>
       <div class="setbtns" style="margin-top:0">${btnHtml("Add &Game...", "add")}</div><div class="etched"></div>
-      <div>These games start in Rust-DOS. Pick one to set its program or remove it.</div>`);
+      <div>The games you added. Pick one to set its program or remove it.</div>`);
     const games = info.own;
-    const list = pickList(p, games.map((o) => ({ icon: "cd", name: o.name, sub: o.needsProgram ? "Needs its program: play it once to install it, then click Set Program." : "" })),
+    const list = pickList(p, games.map((o) => ({ icon: o.pc ? "exe:" + o.id : "cd", name: o.name,
+      sub: o.pc ? "Runs on this PC's Windows: " + o.app : o.needsProgram ? "Needs its program: play it once to install it, then click Set Program." : "In Rust-DOS" })),
       (i) => { $(".prog", p).disabled = !games[i].needsProgram; $(".rem", p).disabled = false; });
     p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("Set &Program...", "prog")}${btnHtml("&Remove", "rem")}</div>`);
     $(".prog", p).disabled = $(".rem", p).disabled = true;
@@ -1939,8 +1946,9 @@ async function showGamesSetup(tab = 0) {
     $(".prog", p).onclick = () => setProgramDialog(games[list.sel], (r) => redraw(r));
     $(".rem", p).onclick = async () => {
       const o = games[list.sel];
-      if (!(await ask("Games Setup", `Remove ${esc(o.name)}?<br><br>Its launcher goes to the Recycle Bin. The game's files and its Rust-DOS profile stay where they are.`))) return;
-      const r = await setupCall("/api/removegame", { file: o.file });
+      if (!(await ask("Games Setup", o.pc ? `Remove ${esc(o.name)} from PC Games?<br><br>Only the desktop forgets it. The game itself stays where it is.`
+        : `Remove ${esc(o.name)}?<br><br>Its launcher goes to the Recycle Bin. The game's files and its Rust-DOS profile stay where they are.`))) return;
+      const r = await setupCall("/api/removegame", { file: o.file, id: o.id || "" });
       if (r) redraw(r);
     };
   };
@@ -2033,7 +2041,7 @@ function addGameWizard(prefill = {}, done) {
     $("span", next).innerHTML = step === 2 ? "Finish" : "<u>N</u>ext &gt;";
     if (step === 0) {
       pg.innerHTML = `<p>Type the location of the game's folder, or click Browse.</p>
-        <p>The folder can hold the game's CD images (.cue, .iso, .chd), or the game installed already, as copied from an old PC or CD.</p>
+        <p>The folder can hold the game's CD images (.cue, .iso, .chd), or the game installed already: an old game for Rust-DOS, or a game that runs on this PC's Windows.</p>
         <p style="margin-top:22px"><u>F</u>older:</p><div class="setpath"><input class="field dir" value="${esc(st.dir)}">${btnHtml("B&rowse...", "br")}</div>`;
       $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the game's folder.", st.dir); if (p) { st.dir = p; $(".dir", pg).value = p; } };
       $(".dir", pg).oninput = (e) => { st.dir = e.target.value; };
@@ -2042,20 +2050,24 @@ function addGameWizard(prefill = {}, done) {
       const s = st.scan;
       pg.innerHTML = `<div class="kv"><div><u>N</u>ame:</div><input class="field nm" value="${esc(st.name)}"><div><u>Y</u>ear:</div><input class="field yr" value="${esc(st.year)}" style="width:60px"></div>
         <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length ? "" : "disabled"}>Install it from its CD images${s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
-        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It's installed already. The game's program:</label>
-        <select class="field prog" size="5">${s.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}  (${x.kind === "win" ? "Windows" : "MS-DOS"})</option>`).join("")}</select>`;
+        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It's installed already: play it in Rust-DOS</label>
+        <label class="wizopt"><input type="radio" name="m" value="native" ${st.mode === "native" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It runs on this PC's Windows (not in Rust-DOS)</label>
+        <div style="margin-top:8px">The game's program:</div>
+        <select class="field prog" size="4">${s.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}  (${x.kind === "win" ? "Windows" : "MS-DOS"})</option>`).join("")}</select>`;
       $(".nm", pg).oninput = (e) => { st.name = e.target.value; };
       $(".yr", pg).oninput = (e) => { st.year = e.target.value; };
-      $$("input[name=m]", pg).forEach((r) => { r.onchange = () => { st.mode = r.value; $(".prog", pg).disabled = st.mode !== "installed"; }; });
-      $(".prog", pg).disabled = st.mode !== "installed";
+      $$("input[name=m]", pg).forEach((r) => { r.onchange = () => { st.mode = r.value; $(".prog", pg).disabled = st.mode === "disc"; }; });
+      $(".prog", pg).disabled = st.mode === "disc";
       $(".prog", pg).onchange = (e) => { st.program = e.target.value; };
     } else {
+      const native = st.mode === "native";
       const how = st.mode === "disc"
         ? "Rust-DOS installs it from its CD images the first time you play it. Then come back to Games Setup and set its program."
+        : native ? `Play starts ${esc(st.program)} on this PC's Windows, in its own folder. The desktop steps aside while it runs. Nothing in the game's folder is changed.`
         : `Rust-DOS starts ${esc(st.program)}, with the game's folder as drive C:. What the game changes goes to Rust-DOS's saves, not into the folder.`;
-      pg.innerHTML = `<p>Click Finish to add <b>${esc(st.name)}</b>${st.year ? ` (${esc(st.year)})` : ""} to CD Games.</p><p>${how}</p>
-        <label class="wizopt" style="margin-top:18px"><input type="checkbox" class="alm" ${st.almanac ? "checked" : ""}>Ask almanac.rust-dos.com for the settings it plays best with</label>`;
-      $(".alm", pg).onchange = (e) => { st.almanac = e.target.checked; };
+      pg.innerHTML = `<p>Click Finish to add <b>${esc(st.name)}</b>${st.year ? ` (${esc(st.year)})` : ""} to ${native ? "PC Games" : "CD Games"}.</p><p>${how}</p>` +
+        (native ? "" : `<label class="wizopt" style="margin-top:18px"><input type="checkbox" class="alm" ${st.almanac ? "checked" : ""}>Ask almanac.rust-dos.com for the settings it plays best with</label>`);
+      if (!native) $(".alm", pg).onchange = (e) => { st.almanac = e.target.checked; };
     }
   };
   back.onclick = () => { step--; draw(); };
@@ -2070,7 +2082,7 @@ function addGameWizard(prefill = {}, done) {
     } else if (step === 1) {
       if (!st.name.trim()) return msgBox("Add Game", "Give the game a name.", "warn");
       if (st.year && !/^\d{4}$/.test(st.year.trim())) return msgBox("Add Game", "The year is four digits, such as 1998.", "warn");
-      if (st.mode === "installed" && !st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
+      if (st.mode !== "disc" && !st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
     } else {
       next.disabled = back.disabled = true;
       const r = await setupCall("/api/addgame", { dir: st.scan.dir, name: st.name.trim(), year: st.year.trim(), mode: st.mode, program: st.program, almanac: st.almanac });
@@ -2078,7 +2090,7 @@ function addGameWizard(prefill = {}, done) {
       if (!r) return;
       W.close();
       await afterSetupChange();
-      msgBox("Add Game", `${esc(st.name)} is in CD Games now.` + (st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
+      msgBox("Add Game", `${esc(st.name)} is in ${st.mode === "native" ? "PC Games" : "CD Games"} now.` + (st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
       done?.(await api("/api/setupinfo").catch(() => null));
       return;
     }
@@ -2117,7 +2129,7 @@ function testingTab(g) {
 
 // A GitHub issue draft in the rust-dos issue form, saved in the notes folder. Posting stays by hand.
 function reportProblem(g) {
-  const W = dialog("Report a Problem", `<div class="dlgbody"><div class="msg" style="padding:0 0 10px">${img(COLL_ICON[g.c])}<div class="t" style="padding-top:0">
+  const W = dialog("Report a Problem", `<div class="dlgbody"><div class="msg" style="padding:0 0 10px">${img(gameIcon(g))}<div class="t" style="padding-top:0">
       Describe what goes wrong in <b>${esc(g.t)}</b>, and what you expected. A draft of a Rust-DOS issue is saved in your notes, with the game's profile, the Rust-DOS version and your system. Nothing is posted.</div></div>
       <textarea class="field what" rows="6" style="width:100%;height:96px;box-sizing:border-box;resize:none" placeholder="For example: after a match the mouse cursor is gone."></textarea></div>`,
     [["Make &Draft", () => { make(); return false; }, true], ["Cancel"]], { w: 420, icon: "help" });

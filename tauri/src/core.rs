@@ -646,7 +646,7 @@ fn my_window() -> isize {
 }
 
 fn step_aside_on() -> bool {
-    read_settings().get("stepAside").and_then(Value::as_bool).unwrap_or(true)
+    read_settings().get("stepAside").and_then(Value::as_bool).unwrap_or(false)   // off unless System Configuration turns it on
 }
 
 /// The emulators a game started from here runs in: Rust-DOS, or eXo's DOSBox when it goes eXo's way

@@ -3,7 +3,7 @@
     py tools\\make_zip.py
 
 Builds the app (cargo build --release) and writes dist\\Windows 98 SE.zip with:
-  Windows 98 SE.exe, Windows 98 SE.bat, web\\ (with the Windows 98 files), kit\\ (the eXo kit,
+  Windows 98 SE.exe, web\\ (with the Windows 98 files), kit\\ (the eXo kit,
   without this computer's collection paths) and README.txt. Nothing personal goes in: no
   settings.json, recent.json, plays.json, games cache or webview profile.
 """
@@ -81,7 +81,6 @@ def main():
         shutil.rmtree(stage)       # only the staging folder this script makes
     stage.mkdir(parents=True)
     shutil.copy2(EXE, stage / f"{NAME}.exe")
-    shutil.copy2(ROOT / f"{NAME}.bat", stage / f"{NAME}.bat")
     shutil.copytree(ROOT / "web", stage / "web", ignore=shutil.ignore_patterns("__pycache__"))
     kit = stage / "kit"
     kit.mkdir()

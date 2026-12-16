@@ -32,26 +32,70 @@ PORT = int(os.environ.get("DESKTOP98_PORT", "8098"))  # another port for tests
 READONLY = "--read-only" in sys.argv               # screenshot checks: no POST may change anything
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 
-# key, folder name, collection root, platform xml, image platform folder
-COLLECTIONS = [
-    ("w9x", "Windows 95-97 Games", Path(r"E:\eXoWin9x\95-97"), "Windows 9x"),
-    ("w3x", "Windows 3.x Games", Path(r"E:\eXoWin3x"), "Windows 3x"),
-    ("dos", "MS-DOS Games", Path(r"E:\eXoDOS"), "MS-DOS"),
-]
-OWN_LAUNCHERS = Path(r"E:\rust-dos\Launchers")
-RUSTDOS_LIST = Path(r"E:\rust-dos\rust-dos (games list).bat")
-
-TOKEN = secrets.token_hex(16)
-last_ping = time.time()
-restart = threading.Event()   # set when the window must reopen (screen area changed)
-window_proc = None
-
 
 def read_settings():
     try:
         return json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def write_settings(**changes):
+    st = read_settings()
+    st.update(changes)
+    SETTINGS.write_text(json.dumps(st, indent=1), encoding="utf-8")
+
+
+# Where things are. Games Setup (Control Panel) changes these: the Rust-DOS, launcher and
+# library folders in settings.json, the eXo collections in the kit's kit.ini.
+_st = read_settings()
+RUSTDOS_DIR = Path(_st.get("rustdos", r"E:\rust-dos\rust-dos"))
+OWN_LAUNCHERS = Path(_st.get("launchers", r"E:\rust-dos\Launchers"))
+LIBRARY = Path(_st.get("library", r"E:\rust-dos\library"))
+RUSTDOS_LIST = RUSTDOS_DIR.parent / "rust-dos (games list).bat"
+KIT = RUSTDOS_DIR / "exo-kit"
+
+PLATFORMS = {"w9x": "Windows 9x", "w3x": "Windows 3x", "dos": "MS-DOS"}   # LaunchBox platform names
+KIT_KEYS = {"w9x": "exo", "dos": "exodos", "w3x": "exowin3x"}            # kit.ini: the collection's eXo folder
+COLL_NAMES = {"w9x": "Windows 9x Games", "w3x": "Windows 3.x Games", "dos": "MS-DOS Games"}
+
+
+def kit_ini():
+    out = {}
+    try:
+        for l in (KIT / "kit.ini").read_text(encoding="utf-8-sig").splitlines():
+            m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$", l)
+            if m and not l.lstrip().startswith("#"):
+                out[m.group(1).lower()] = m.group(2)
+    except OSError:
+        pass
+    return out
+
+
+def coll_name(key, root):
+    if key == "w9x" and re.fullmatch(r"\d\d-\d\d", root.name):    # eXoWin9x's 95-97 part
+        return f"Windows {root.name} Games"
+    return COLL_NAMES[key]
+
+
+def load_collections():
+    """(key, folder name, collection root, platform) of each eXo collection the kit knows."""
+    ini, hidden = kit_ini(), set(read_settings().get("hidden", []))
+    out = []
+    for key in ("w9x", "w3x", "dos"):
+        v = ini.get(KIT_KEYS[key])
+        if v and key not in hidden:
+            root = Path(v).parent
+            out.append((key, coll_name(key, root), root, PLATFORMS[key]))
+    return out
+
+
+COLLECTIONS = load_collections()
+
+TOKEN = secrets.token_hex(16)
+last_ping = time.time()
+restart = threading.Event()   # set when the window must reopen (screen area changed)
+window_proc = None
 
 
 # ---------------------------------------------------------------- game list
@@ -406,7 +450,6 @@ def open_with_windows(path):
 # Mirrors exo-kit\kit.ps1: a game goes to Rust-DOS when the kit's hook is in place
 # and its games list wants it; otherwise eXo starts it in DOSBox(-X).
 
-KIT = Path(r"E:\rust-dos\rust-dos\exo-kit")
 MARKER = "eXo + Rust-DOS kit"
 LIST_FILE = {"w9x": "games.txt", "dos": "dos-games.txt", "w3x": "win3x-games.txt"}
 APPLY_CMD = {"w9x": "apply", "dos": "dosapply", "w3x": "w3apply"}
@@ -566,7 +609,7 @@ def run_apply(c):
 # ------------------------------------------------------------- notices
 
 def notices():
-    rd = RUSTDOS_LIST.parent / "rust-dos"
+    rd = RUSTDOS_DIR
     latest = installed_v = ""
     try:
         latest = (rd / "latest-version").read_text().strip()
@@ -585,6 +628,358 @@ def notices():
     return {"latest": latest, "installed": installed_v, "log": log}
 
 
+# ------------------------------------------------------- Games Setup
+
+def reload_games():
+    global COLLECTIONS, GAMES, BY_ID
+    COLLECTIONS = load_collections()
+    _img_index.clear()
+    GAMES = load_games()
+    BY_ID = {g["id"]: g for g in GAMES}
+    for key in dict.fromkeys(c[0] for c in COLLECTIONS):
+        threading.Thread(target=_index_for, args=(key,), daemon=True).start()
+
+
+def _count_games(xml):
+    """How many games a LaunchBox platform file lists, without parsing it all."""
+    n = 0
+    with open(xml, "rb") as fh:
+        while chunk := fh.read(1 << 20):
+            n += chunk.count(b"<ApplicationPath>")
+    return n
+
+
+def setup_info():
+    ini, hidden = kit_ini(), set(read_settings().get("hidden", []))
+    colls = []
+    for key in ("w9x", "w3x", "dos"):
+        v = ini.get(KIT_KEYS[key], "")
+        root = Path(v).parent if v else None
+        xml = root / "Data" / "Platforms" / f"{PLATFORMS[key]}.xml" if root else None
+        games = [g for g in GAMES if g["c"] == key]
+        colls.append({"key": key, "name": coll_name(key, root) if root else COLL_NAMES[key],
+                      "root": str(root) if root else "", "found": bool(xml and xml.is_file()),
+                      "hidden": key in hidden, "games": len(games),
+                      "installed": sum(1 for g in games if installed(g))})
+    own = []
+    for g in GAMES:
+        if g["c"] == "own":
+            conf = own_profile(g)
+            own.append({"file": Path(g["app"]).name, "name": g["t"], "profile": conf.stem if conf else "",
+                        "needsProgram": bool(conf and NEEDS_PROGRAM in conf.read_text(encoding="utf-8", errors="replace"))})
+    return {"collections": colls, "own": own, "rustdos": str(RUSTDOS_DIR), "launchers": str(OWN_LAUNCHERS),
+            "library": str(LIBRARY), "rustdosOk": (RUSTDOS_DIR / "rust-dos.exe").is_file(),
+            "kitOk": (KIT / "kit.ps1").is_file()}
+
+
+def problems():
+    """What keeps the desktop from working, for the balloon at start."""
+    out = []
+    if not (RUSTDOS_DIR / "rust-dos.exe").is_file():
+        out.append(f"Rust-DOS isn't in {RUSTDOS_DIR}.")
+    for key, name, root, platform in COLLECTIONS:
+        if not (root / "Data" / "Platforms" / f"{platform}.xml").is_file():
+            out.append(f"{name}: no collection in {root}.")
+    if not COLLECTIONS and not any(g["c"] == "own" for g in GAMES):
+        out.append("No games yet.")
+    return out
+
+
+def _volume_label(drive):
+    buf = ctypes.create_unicode_buffer(261)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(drive, buf, 261, None, None, None, None, 0)
+    return buf.value if ok else ""
+
+
+def browse(path, exts=()):
+    """Folders (and files with these extensions) in path; the drives when path is empty."""
+    if not path:
+        drives = []
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        for i in range(26):
+            if mask & (1 << i):
+                d = f"{chr(65 + i)}:\\"
+                kind = ctypes.windll.kernel32.GetDriveTypeW(d)     # 5 = CD-ROM, 2 = removable
+                drives.append({"name": f"{_volume_label(d) or ('CD-ROM' if kind == 5 else 'Local Disk')} ({d[:2]})",
+                               "path": d, "kind": "cd" if kind == 5 else "hdd"})
+        return {"path": "", "dirs": drives, "files": []}
+    p = Path(path)
+    if not p.is_dir():
+        raise FileNotFoundError(f"'{path}' isn't a folder.")
+    dirs, files = [], []
+    try:
+        entries = sorted(os.scandir(p), key=lambda e: e.name.lower())
+    except PermissionError:
+        entries = []
+    for e in entries:
+        try:
+            attrs = e.stat(follow_symlinks=False).st_file_attributes
+        except OSError:
+            continue
+        if attrs & 0x6:                    # hidden or system, as Explorer leaves them out
+            continue
+        if e.is_dir():
+            dirs.append({"name": e.name, "path": e.path})
+        elif exts and os.path.splitext(e.name)[1].lower() in exts:
+            files.append({"name": e.name, "path": e.path})
+    return {"path": str(p), "parent": str(p.parent) if p.parent != p else "", "dirs": dirs, "files": files}
+
+
+def detect_collection(path):
+    """The eXo collections in a folder: the folder itself, its parent (given the eXo folder) or one below."""
+    p = Path(path)
+    cands = [p, p.parent]
+    try:
+        cands += [Path(e.path) for e in os.scandir(p) if e.is_dir()]
+    except OSError:
+        pass
+    found, seen = [], set()
+    for c in cands:
+        for key, platform in PLATFORMS.items():
+            xml = c / "Data" / "Platforms" / f"{platform}.xml"
+            if (key, str(c)) not in seen and xml.is_file() and (c / "eXo").is_dir():
+                seen.add((key, str(c)))
+                found.append({"key": key, "root": str(c), "name": coll_name(key, c), "games": _count_games(xml)})
+    return found
+
+
+def _edit_kit_ini(name, value):
+    """Set name=value in kit.ini, keeping its comments, BOM and line ends."""
+    f = KIT / "kit.ini"
+    raw = f.read_bytes() if f.exists() else b""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in text or not text else "\n"
+    lines = text.splitlines()
+    for i, l in enumerate(lines):
+        if re.match(rf"^\s*{name}\s*=", l, re.I):
+            lines[i] = f"{name}={value}"
+            break
+    else:
+        lines.append(f"{name}={value}")
+    f.write_bytes((b"\xef\xbb\xbf" if bom else b"") + (nl.join(lines) + nl).encode("utf-8"))
+
+
+def set_collection(key, root):
+    found = [c for c in detect_collection(root) if c["key"] == key and Path(c["root"]) == Path(root)]
+    if not found:
+        raise ValueError(f"No {COLL_NAMES[key][:-6]} collection in '{root}'.")
+    _edit_kit_ini(KIT_KEYS[key], str(Path(root) / "eXo"))
+    write_settings(hidden=[k for k in read_settings().get("hidden", []) if k != key])
+    reload_games()
+    if not apply_state["busy"]:
+        run_apply(key)                # the kit's hooks in the collection's games (file edits only)
+
+
+def hide_collection(key, hide):
+    hidden = set(read_settings().get("hidden", []))
+    hidden.add(key) if hide else hidden.discard(key)
+    write_settings(hidden=sorted(hidden))
+    reload_games()
+
+
+def set_folder(kind, path):
+    global RUSTDOS_DIR, OWN_LAUNCHERS, LIBRARY, RUSTDOS_LIST, KIT
+    p = Path(path)
+    if kind == "rustdos" and not (p / "rust-dos.exe").is_file():
+        raise ValueError(f"There's no rust-dos.exe in '{p}'.")
+    if not p.is_dir():
+        raise ValueError(f"'{p}' isn't a folder.")
+    write_settings(**{kind: str(p)})
+    if kind == "rustdos":
+        RUSTDOS_DIR, RUSTDOS_LIST, KIT = p, p.parent / "rust-dos (games list).bat", p / "exo-kit"
+    elif kind == "launchers":
+        OWN_LAUNCHERS = p
+    else:
+        LIBRARY = p
+    reload_games()
+
+
+# ---- Add Game: a game's folder (CD images, or the game installed) into a Rust-DOS profile
+
+DISC_EXTS = {".cue", ".iso", ".chd", ".ccd", ".mds", ".nrg", ".toc", ".gdi"}
+SKIP_PROGRAMS = re.compile(r"(?i)^(unins|uninst|setup|install|dxsetup|directx|vcredist|dotnet|readme|register|autorun)")
+
+
+def _program_kind(f):
+    """win for a Windows program (PE or NE), dos for the rest."""
+    try:
+        with open(f, "rb") as fh:
+            head = fh.read(64)
+            if head[:2] != b"MZ" or len(head) < 64:
+                return "dos"
+            off = int.from_bytes(head[60:64], "little")
+            fh.seek(off)
+            sig = fh.read(4)
+            return "win" if sig[:4] == b"PE\0\0" or sig[:2] == b"NE" else "dos"
+    except OSError:
+        return "dos"
+
+
+def scan_game(path):
+    d = Path(path)
+    if not d.is_dir():
+        raise FileNotFoundError(f"'{path}' isn't a folder.")
+    m = re.match(r"^(.*?)\s*\((\d{4})\)\s*$", d.name)
+    name, year = (m.group(1), m.group(2)) if m else (d.name, "")
+    discs = sorted(e.name for e in os.scandir(d) if e.is_file() and os.path.splitext(e.name)[1].lower() in DISC_EXTS)
+    programs = []
+    for dirpath, dirnames, files in os.walk(d):
+        depth = len(Path(dirpath).relative_to(d).parts)
+        if depth >= 3:
+            dirnames[:] = []
+        for f in files:
+            if os.path.splitext(f)[1].lower() in (".exe", ".com", ".bat") and not SKIP_PROGRAMS.match(f):
+                full = Path(dirpath) / f
+                programs.append({"rel": str(full.relative_to(d)), "kind": _program_kind(full) if f.lower().endswith(".exe") else "dos",
+                                 "size": full.stat().st_size})
+        if len(programs) > 300:
+            break
+    programs.sort(key=lambda x: (len(Path(x["rel"]).parts), -x["size"]))   # big programs near the top first
+    return {"dir": str(d), "name": name, "year": year, "discs": discs, "programs": programs[:300],
+            "mode": "disc" if discs else "installed"}
+
+
+def _safe_name(name):
+    return re.sub(r'[<>:"/\\|?*]', "-", name).strip(" .")
+
+
+def _make_config(args):
+    r = subprocess.run([str(RUSTDOS_DIR / "rust-dos.exe"), "make-config", *args], capture_output=True, text=True,
+                       errors="replace", cwd=str(RUSTDOS_DIR), timeout=180, creationflags=0x08000000)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def add_game(data):
+    d = Path(data["dir"])
+    name = data.get("name", "").strip()
+    year = data.get("year", "").strip()
+    if not name or not d.is_dir():
+        raise ValueError("Give the game a name and a folder.")
+    bat = OWN_LAUNCHERS / f"{_safe_name(name)} (Rust-DOS).bat"
+    if bat.exists():
+        raise ValueError(f"There's a game named '{name}' already ({bat.name}).")
+    args = ["rust-dos", str(d), "--config-dir", str(RUSTDOS_DIR), "--name", name]
+    if year:
+        args += ["--year", year]
+    if not data.get("almanac", True):
+        args.append("--offline")
+    prog_kind = ""
+    if data.get("mode") == "installed":
+        rel = data.get("program", "")
+        prog = (d / rel).resolve()
+        if not rel or not prog.is_file() or d.resolve() not in prog.parents:
+            raise ValueError("Pick the game's program.")
+        prog_kind = _program_kind(prog)
+        args += ["--installed", str(d), "--program", str(prog), "--game-program", "C:\\" + rel.replace("/", "\\")]
+    else:
+        args += ["--installed", str(LIBRARY / _safe_name(name) / "C")]   # the install goes to the library
+    code, out = _make_config(args + ["--dry-run"])
+    m = re.search(r"^=== (.+\.conf)\s*$", out, re.M)
+    if code or not m:
+        raise ValueError("Rust-DOS couldn't make a profile:\n" + out[-1500:])
+    conf = Path(m.group(1))
+    if conf.exists():
+        raise ValueError(f"Rust-DOS has a profile named {conf.stem} already. Give the game another name.")
+    code, out = _make_config(args)
+    if code or not conf.exists():
+        raise ValueError("Rust-DOS couldn't make a profile:\n" + out[-1500:])
+    text = conf.read_text(encoding="utf-8")
+    if prog_kind == "win" and not re.search(r"(?m)^\s*windows\s*=", text):
+        # The almanac had nothing: start from what make-config gives Windows games
+        text = re.sub(r"(?m)^\[game\]\s*$", "[game]\nwindows=builtin", text, count=1)
+        if not re.search(r"(?m)^\[emulator\]", text):
+            text += "\n[emulator]\nmachine=svga_voodoo3\ncpu=pentium_ii\nmemsize=128\nwin32_version=98se\n"
+        conf.write_text(text, encoding="utf-8")
+    OWN_LAUNCHERS.mkdir(parents=True, exist_ok=True)
+    try:
+        rel_rd = "%~dp0" + os.path.relpath(RUSTDOS_DIR, OWN_LAUNCHERS)
+    except ValueError:                 # on another drive
+        rel_rd = str(RUSTDOS_DIR)
+    how = "installs it from the CD images the first time" if data.get("mode") != "installed" else f"runs {data.get('program')}"
+    bat.write_text(f"@echo off\r\nrem Starts {name}{f' ({year})' if year else ''} in Rust-DOS (profile games\\{conf.stem}.conf, "
+                   f"added with Games Setup on {time.strftime('%Y-%m-%d')}).\r\nrem The game is in {d}; Rust-DOS {how}.\r\n"
+                   f'start "" /D "{rel_rd}" "{rel_rd}\\rust-dos.exe" --game {conf.stem}\r\n', encoding="utf-8")
+    reload_games()
+    return {"profile": conf.stem, "bat": bat.name, "id": f"own:{bat.name}", "output": out[-1500:]}
+
+
+NEEDS_PROGRAM = "The game's program isn't known yet"
+
+
+def own_profile(g):
+    """The Rust-DOS profile a launcher starts (--game NAME), if it's there."""
+    try:
+        m = re.search(r"--game\s+(\S+)", Path(g["app"]).read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+    conf = RUSTDOS_DIR / "games" / f"{m.group(1)}.conf" if m else None
+    return conf if conf and conf.is_file() else None
+
+
+def _c_drive(text):
+    m = re.search(r'(?m)^\s*C\s*=\s*"?([^"\r\n]+?)"?\s*$', text)
+    return Path(m.group(1)) if m else None
+
+
+def installed_programs(file):
+    """After the install from CD images: the programs in the game's C: drive."""
+    g = BY_ID.get(f"own:{Path(file).name}")
+    conf = own_profile(g) if g else None
+    c = _c_drive(conf.read_text(encoding="utf-8")) if conf else None
+    if not c or not c.is_dir():
+        raise FileNotFoundError("The game isn't installed yet: play it once to install it, then set its program.")
+    return scan_game(str(c))["programs"]
+
+
+def set_program(file, rel):
+    """Put the installed game's program in its profile: a [launch] section that keeps the installer."""
+    g = BY_ID.get(f"own:{Path(file).name}")
+    conf = own_profile(g) if g else None
+    if not conf:
+        raise FileNotFoundError("That game has no Rust-DOS profile.")
+    text = conf.read_text(encoding="utf-8")
+    c = _c_drive(text)
+    prog = (c / rel).resolve() if c else None
+    if not prog or not prog.is_file() or c.resolve() not in prog.parents:
+        raise ValueError("Pick one of the game's programs.")
+    i = text.find("# " + NEEDS_PROGRAM)
+    if i < 0:
+        raise ValueError("The profile has its program already.")
+    tail = text[i:]
+    m = re.search(r"(?ms)^\[autoexec\]\s*\n(.*?)(?=^\[|\Z)", tail)
+    lines = [l.strip() for l in (m.group(1) if m else "").splitlines() if l.strip()]
+    drive = next((l for l in lines if re.fullmatch(r"[A-Za-z]:", l)), "D:")
+    folder = next((l[3:].strip() for l in lines if l.upper().startswith("CD ")), "\\")
+    setup = lines[-1] if lines else "SETUP.EXE"
+    installer = f"{drive}{folder.rstrip(chr(92))}\\{setup}"
+    rest = tail[m.end():] if m else ""
+    new = text[:i] + "[launch]\ngame=C:\\" + rel.replace("/", "\\") + f"\ninstaller={installer}\n" + (("\n" + rest.lstrip()) if rest.strip() else "")
+    conf.write_text(new, encoding="utf-8")
+    reload_games()
+
+
+class SHFILEOPSTRUCTW(ctypes.Structure):
+    _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+
+def recycle(path):
+    """Into the Recycle Bin, so it can be put back."""
+    op = SHFILEOPSTRUCTW(wFunc=3, pFrom=str(path) + "\0\0", fFlags=0x40 | 0x10 | 0x4 | 0x400)  # ALLOWUNDO|NOCONFIRMATION|SILENT|NOERRORUI
+    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) or op.fAnyOperationsAborted:
+        raise OSError(f"Couldn't move '{path.name}' to the Recycle Bin.")
+
+
+def remove_game(file):
+    bat = OWN_LAUNCHERS / Path(file).name
+    if bat.suffix.lower() != ".bat" or not bat.is_file():
+        raise FileNotFoundError(f"There's no '{file}' in {OWN_LAUNCHERS}.")
+    recycle(bat)
+    reload_games()
+
+
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg", ".gif": "image/gif", ".bmp": "image/bmp",
@@ -595,6 +990,9 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".webm": "video/webm", ".ogv": "video/ogg"}
 # Pages from Extras get no scripts and no access to this desktop's own pages
 SANDBOX = {".htm", ".html", ".svg", ".xml", ".xhtml"}
+
+
+LOOK_ONLY = {"/api/browse", "/api/detect", "/api/scan", "/api/programs"}   # POSTs that change nothing
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -697,7 +1095,10 @@ class Handler(BaseHTTPRequestHandler):
                              "me": os.path.splitext(g.get("man", ""))[1].lower() if m else ""})
             return self._send(200, {"games": slim, "recent": read_recent(),
                                     "scale": read_settings().get("scale", 1),
-                                    "collections": [[k, n] for k, n, _, _ in COLLECTIONS]})
+                                    "collections": [[k, n] for k, n, _, _ in COLLECTIONS],
+                                    "problems": problems()})
+        if u.path == "/api/setupinfo":
+            return self._send(200, setup_info())
         if u.path == "/api/info":
             g = BY_ID.get(q.get("id", [""])[0])
             if not g:
@@ -726,7 +1127,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_file(f)
         if u.path == "/api/version":
             try:
-                v = (RUSTDOS_LIST.parent / "rust-dos" / "latest-version").read_text().strip()
+                v = (RUSTDOS_DIR / "latest-version").read_text().strip()
             except OSError:
                 v = ""
             return self._send(200, {"version": v})
@@ -748,14 +1149,42 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self):
         if not self._local() or self.headers.get("X-Token") != TOKEN:
             return self._send(403, {"error": "token"})
-        if READONLY:
+        u = urlparse(self.path)
+        if READONLY and u.path not in LOOK_ONLY:
             return self._send(403, {"error": "read-only"})
         n = int(self.headers.get("Content-Length") or 0)
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._send(400, {"error": "json"})
-        u = urlparse(self.path)
+        try:
+            if u.path == "/api/browse":
+                return self._send(200, browse(data.get("path", ""), tuple(data.get("exts", []))))
+            if u.path == "/api/detect":
+                return self._send(200, {"found": detect_collection(data.get("path", ""))})
+            if u.path == "/api/scan":
+                return self._send(200, scan_game(data.get("path", "")))
+            if u.path == "/api/collection":
+                if data.get("hide") is not None:
+                    hide_collection(data["key"], bool(data["hide"]))
+                else:
+                    set_collection(data["key"], data["root"])
+                return self._send(200, setup_info())
+            if u.path == "/api/folder":
+                set_folder(data["kind"], data["path"])
+                return self._send(200, setup_info())
+            if u.path == "/api/addgame":
+                return self._send(200, add_game(data))
+            if u.path == "/api/programs":
+                return self._send(200, {"programs": installed_programs(data.get("file", ""))})
+            if u.path == "/api/setprogram":
+                set_program(data.get("file", ""), data.get("program", ""))
+                return self._send(200, setup_info())
+            if u.path == "/api/removegame":
+                remove_game(data.get("file", ""))
+                return self._send(200, setup_info())
+        except (ValueError, OSError, KeyError, subprocess.TimeoutExpired) as e:
+            return self._send(400, {"error": str(e)})
         if u.path == "/api/launch":
             gid = data.get("id", "")
             if gid == "rustdos":

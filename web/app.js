@@ -20,7 +20,8 @@ const W98 = "win98/";
 const sound = (name) => { const a = new Audio(`${W98}sounds/${name}.wav`); a.play().catch(() => {}); return a; };
 
 async function api(path, body) {
-  if (DEMO && body !== undefined) return {};   // screenshot demos never change anything
+  // screenshot demos never change anything: only calls that just look go through
+  if (DEMO && body !== undefined && !["/api/browse", "/api/detect", "/api/scan", "/api/programs"].includes(path)) return {};
   const opt = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Token": window.TOKEN }, body: JSON.stringify(body),
   };
@@ -40,7 +41,7 @@ const ICO = {
   winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
-  mplayerapp: "mplayer-10", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
@@ -61,7 +62,7 @@ function icw(key, size = 32, shortcut = false, badge = false) {
 const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
 
 // ------------------------------------------------------------------ games
-let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1;
+let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [];
 let showAll = store.get("showAll", false);
 const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd" };
 const COLL_NAME = { own: "CD Games" };
@@ -70,7 +71,7 @@ const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F" };
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || [];
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -158,7 +159,9 @@ function folderItems(n) {
     case "recent": return RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).map((g) => ({ kind: "game", g }));
     case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
     case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
-      desc: "Changes the appearance of your desktop, such as the background and screen area." }];
+      desc: "Changes the appearance of your desktop, such as the background and screen area." },
+      { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
+        desc: "Tells this desktop where your eXo collections and Rust-DOS are, and adds games from their folders." }];
     case "game": return gameFolderItems(n.g);
     case "extras": return extrasItems(n);
   }
@@ -1752,7 +1755,9 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     let last = Date.now();
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
-    setTimeout(checkNotices, 4000);
+    if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
+      onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
+    setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
   }, quiet ? 0 : 300);
 })();
 
@@ -1793,6 +1798,11 @@ function demo() {
   }
   if (d === "balloon") balloon({ title: "Big Red Racing (1995)", text: "Started eXo's way, not in Rust-DOS: Shift held. Click to see the play log.", icon: "warn" });
   if (d === "tip") { const t = $("#trayrd"), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); }
+  if (d === "setup") showGamesSetup();
+  if (d === "setupgames") showGamesSetup(1);
+  if (d === "setupfolders") showGamesSetup(2);
+  if (d === "browse") browseFolder("Pick the game's folder.", "E:\\rust-dos\\library\\Viper Racing");
+  if (d === "addgame") { const W = addGameWizard({ dir: "E:\\rust-dos\\library\\Viper Racing" }); setTimeout(() => $(".next", W.body).click(), 100); }
   if (d === "startgame") {
     toggleStart();
     setTimeout(() => { $$(".menu.start .row")[1].onclick(); setTimeout(() => { $$(".menu")[1].querySelector(".row").onclick();
@@ -1839,3 +1849,244 @@ function demo() {
   new MutationObserver((ms) => { for (const m of ms) { const t = m.target; const v = t.getAttribute("title"); if (v !== null) { t.removeAttribute("title"); t.dataset.tip = v; if (t === cur && tip && tip.style.display === "block") tip.textContent = v; } } })
     .observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["title"] });
 })();
+
+// ------------------------------------------------------------------ Games Setup (Control Panel)
+// Where the eXo collections, Rust-DOS and your own games are. Add Game makes a Rust-DOS profile
+// from a game's folder (its CD images, or the game installed) with Rust-DOS's own make-config.
+
+async function afterSetupChange() { try { EXTRAS.clear(); await loadGames(); refreshAll(); } catch {} }
+const busy = (on) => document.body.classList.toggle("hourglass", on);
+const fmtN = (n) => n.toLocaleString("en-US");
+function ask(title, text, kind = "question") {
+  return new Promise((res) => {
+    const W = msgBox(title, text, kind, [["&Yes", () => res(true), true], ["&No", () => res(false)]]);
+    const prev = W.onClose; W.onClose = () => { prev?.(); res(false); };
+  });
+}
+async function setupCall(path, body) {
+  busy(true);
+  try { return await api(path, body); }
+  catch (e) { msgBox("Games Setup", esc(e.message).replace(/\n/g, "<br>"), "warn"); return null; }
+  finally { busy(false); }
+}
+// A list of rows to pick from, two lines each, as Add/Remove Programs has
+function pickList(p, rows, onPick) {
+  const box = el("div", "listbox sunken setlist");
+  let sel = -1;
+  rows.forEach((r, i) => {
+    const d = el("div", "", `${img(r.icon, 16)}<div><div>${esc(r.name)}</div>${r.sub ? `<div class="sub">${esc(r.sub)}</div>` : ""}</div>`);
+    d.onmousedown = () => { $$(":scope > div", box).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = i; onPick(i); };
+    box.appendChild(d);
+  });
+  p.appendChild(box);
+  return { get sel() { return sel; } };
+}
+const btnHtml = (label, cls) => `<button class="btn ${cls}"><span>${label.replace(/&(.)/, "<u>$1</u>")}</span></button>`;
+
+async function showGamesSetup(tab = 0) {
+  let info = await setupCall("/api/setupinfo");
+  if (!info) return;
+  const W = dialog("Games Setup", "", [["OK", null, true]], { w: 430, icon: "gamesetup" });
+  let cur = null;
+  const redraw = (newInfo) => { if (newInfo) info = newInfo; if (cur) { cur.p.innerHTML = ""; cur.fn(cur.p); } afterSetupChange(); };
+  const page = (fn) => (p) => { cur = { p, fn }; fn(p); };
+  const collections = (p) => {
+    p.insertAdjacentHTML("beforeend", `<div>The eXo collections on this computer. Games Setup tells the eXo + Rust-DOS kit where they are too.</div>`);
+    const list = pickList(p, info.collections.filter((c) => c.root).map((c) => ({ icon: COLL_ICON[c.key], name: c.name,
+      sub: `${c.root} (${!c.found ? "not found" : c.hidden ? "hidden" : `${fmtN(c.games)} games, ${fmtN(c.installed)} installed`})` })),
+      (i) => { const c = info.collections.filter((c) => c.root)[i]; $(".hide span", p).innerHTML = c.hidden ? "<u>S</u>how" : "<u>H</u>ide"; $(".hide", p).disabled = false; });
+    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("&Add...", "add")}${btnHtml("&Hide", "hide")}</div>`);
+    $(".hide", p).disabled = true;
+    $(".hide", p).onclick = async () => {
+      const c = info.collections.filter((c) => c.root)[list.sel];
+      const r = await setupCall("/api/collection", { key: c.key, hide: !c.hidden });
+      if (r) redraw(r);
+    };
+    $(".add", p).onclick = async () => {
+      const path = await browseFolder("Pick the folder an eXo collection is in, such as eXoDOS or eXoWin9x.", info.collections.find((c) => c.root)?.root || "");
+      if (!path) return;
+      const r = await setupCall("/api/detect", { path });
+      if (!r) return;
+      if (!r.found.length) return msgBox("Games Setup", `There's no eXo collection (eXoDOS, eXoWin9x or eXoWin3x) in ${esc(path)}.`, "warn");
+      for (const f of r.found) {
+        const now = info.collections.find((c) => c.key === f.key);
+        const swap = now.root && now.root.toLowerCase() !== f.root.toLowerCase() ? `<br><br>It takes the place of the one in ${esc(now.root)}.` : "";
+        if (!(await ask("Games Setup", `${esc(f.name)} with ${fmtN(f.games)} games is in ${esc(f.root)}. Use it?${swap}`))) continue;
+        const res = await setupCall("/api/collection", { key: f.key, root: f.root });
+        if (res) redraw(res);
+      }
+    };
+  };
+  const own = (p) => {
+    p.insertAdjacentHTML("beforeend", `<div class="msg" style="padding:0 0 10px">${img("gamesetup", 32)}<div class="t" style="padding-top:0">To add a game from its folder, with its CD images or the game installed already, click Add Game.</div></div>
+      <div class="setbtns" style="margin-top:0">${btnHtml("Add &Game...", "add")}</div><div class="etched"></div>
+      <div>These games start in Rust-DOS. Pick one to set its program or remove it.</div>`);
+    const games = info.own;
+    const list = pickList(p, games.map((o) => ({ icon: "cd", name: o.name, sub: o.needsProgram ? "Needs its program: play it once to install it, then click Set Program." : "" })),
+      (i) => { $(".prog", p).disabled = !games[i].needsProgram; $(".rem", p).disabled = false; });
+    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("Set &Program...", "prog")}${btnHtml("&Remove", "rem")}</div>`);
+    $(".prog", p).disabled = $(".rem", p).disabled = true;
+    $(".add", p).onclick = () => addGameWizard({}, (r) => redraw(r));
+    $(".prog", p).onclick = () => setProgramDialog(games[list.sel], (r) => redraw(r));
+    $(".rem", p).onclick = async () => {
+      const o = games[list.sel];
+      if (!(await ask("Games Setup", `Remove ${esc(o.name)}?<br><br>Its launcher goes to the Recycle Bin. The game's files and its Rust-DOS profile stay where they are.`))) return;
+      const r = await setupCall("/api/removegame", { file: o.file });
+      if (r) redraw(r);
+    };
+  };
+  const folders = (p) => {
+    const row = (kind, legend, text, ok) => `<fieldset class="sunkenset"><legend>${legend}</legend><div>${text}</div>
+      <div class="setpath"><input class="field" readonly value="${esc(info[kind])}">${btnHtml("B&rowse...", "br-" + kind)}</div>${ok === undefined ? "" : `<div class="sub">${ok}</div>`}</fieldset>`;
+    p.insertAdjacentHTML("beforeend",
+      row("rustdos", "Rust-DOS", "The folder with rust-dos.exe in it.", info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " So is the eXo + Rust-DOS kit." : " The eXo + Rust-DOS kit isn't (exo-kit).") : "There's no rust-dos.exe there.") +
+      row("launchers", "Your games", "Where the launchers of the games you add go.") +
+      row("library", "Library", "Where games install to from their CD images."));
+    for (const kind of ["rustdos", "launchers", "library"]) {
+      $(".br-" + kind, p).onclick = async () => {
+        const path = await browseFolder(kind === "rustdos" ? "Pick the folder Rust-DOS is in (with rust-dos.exe)." : "Pick a folder.", info[kind]);
+        if (!path) return;
+        const r = await setupCall("/api/folder", { kind, path });
+        if (r) redraw(r);
+      };
+    }
+  };
+  tabbed(W, ["Collections", "Your Games", "Folders"], [page(collections), page(own), page(folders)]);
+  if (tab) $$(".tab", W.el)[tab]?.dispatchEvent(new MouseEvent("mousedown"));
+  centre(W);
+  return W;
+}
+
+// Browse for Folder, with the tree of drives and folders Windows 98 shows
+function browseFolder(text, start = "") {
+  return new Promise((resolve) => {
+    let chosen = null;
+    const W = dialog("Browse for Folder", `<div style="padding:10px 11px 8px">${esc(text)}</div><div class="tree sunken" tabindex="0"></div>`,
+      [["OK", () => resolve(chosen), true], ["Cancel", () => resolve(null)]], { w: 320 });
+    const prev = W.onClose; W.onClose = () => { prev?.(); resolve(null); };
+    const tree = $(".tree", W.body);
+    const okBtn = $(".btn.default", W.body); okBtn.disabled = true;
+    const select = (n) => { $$(".tn.sel", tree).forEach((x) => x.classList.remove("sel")); n.row.classList.add("sel"); chosen = n.path || null; okBtn.disabled = !chosen; };
+    const node = (name, path, icon, depth, parentEl) => {
+      const row = el("div", "tn", `<span class="tg">+</span>${img(icon, 16)}<span class="tl">${esc(name)}</span>`);
+      row.style.paddingLeft = depth * 19 + 2 + "px";
+      const kids = el("div", "kids");
+      parentEl.append(row, kids);
+      const n = { row, kids, path, depth, open: false, loaded: false };
+      n.toggle = async (force) => {
+        const want = force ?? !n.open;
+        if (want && !n.loaded) {
+          let r;
+          try { r = await api("/api/browse", { path }); } catch { r = { dirs: [] }; }
+          n.loaded = true;
+          n.children = r.dirs.map((d) => node(d.name, d.path, d.kind || "folder", depth + 1, kids));
+          if (!r.dirs.length) $(".tg", row).classList.add("none");
+        }
+        n.open = want;
+        kids.style.display = want ? "" : "none";
+        $(".tg", row).textContent = want ? "\u2212" : "+";
+      };
+      $(".tg", row).onmousedown = (e) => { e.stopPropagation(); n.toggle(); };
+      row.onmousedown = () => select(n);
+      row.ondblclick = () => n.toggle();
+      return n;
+    };
+    const root = node("My Computer", "", "computer", 0, tree);
+    $(".tg", root.row).classList.add("none");
+    (async () => {
+      await root.toggle(true);
+      // open the tree down to where we start
+      let n = root;
+      const want = start.replace(/\//g, "\\").toLowerCase();
+      while (want && n.children) {
+        const next = n.children.find((c) => want === c.path.toLowerCase().replace(/\\$/, "") || want.startsWith(c.path.toLowerCase().replace(/\\?$/, "\\")));
+        if (!next) break;
+        n = next;
+        if (want === n.path.toLowerCase().replace(/\\$/, "")) break;
+        await n.toggle(true);
+      }
+      if (n !== root) { select(n); n.row.scrollIntoView({ block: "center" }); }
+    })();
+  });
+}
+
+// Add Game: three pages, with the picture of the Windows 98 Install Program wizard
+function addGameWizard(prefill = {}, done) {
+  const st = { dir: prefill.dir || "", scan: null, name: "", year: "", mode: "installed", program: "", almanac: true };
+  let step = 0;
+  const W = createWindow({ title: "Add Game", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
+  W.body.innerHTML = `<div class="wiz"><img class="wizpic" src="${W98}bitmaps/appwiz-5000.png" alt=""><div class="wizpage"></div></div>
+    <div class="etched" style="margin:0 11px"></div><div class="btnrow" style="padding-top:11px">${btnHtml("< &Back", "back")}${btnHtml("&Next >", "next default")}<span style="width:6px"></span>${btnHtml("Cancel", "cancel")}</div>`;
+  const pg = $(".wizpage", W.body), back = $(".back", W.body), next = $(".next", W.body);
+  $(".cancel", W.body).onclick = () => W.close();
+  const draw = () => {
+    back.disabled = step === 0;
+    $("span", next).innerHTML = step === 2 ? "Finish" : "<u>N</u>ext &gt;";
+    if (step === 0) {
+      pg.innerHTML = `<p>Type the location of the game's folder, or click Browse.</p>
+        <p>The folder can hold the game's CD images (.cue, .iso, .chd), or the game installed already, as copied from an old PC or CD.</p>
+        <p style="margin-top:22px"><u>F</u>older:</p><div class="setpath"><input class="field dir" value="${esc(st.dir)}">${btnHtml("B&rowse...", "br")}</div>`;
+      $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the game's folder.", st.dir); if (p) { st.dir = p; $(".dir", pg).value = p; } };
+      $(".dir", pg).oninput = (e) => { st.dir = e.target.value; };
+      setTimeout(() => $(".dir", pg).focus(), 0);
+    } else if (step === 1) {
+      const s = st.scan;
+      pg.innerHTML = `<div class="kv"><div><u>N</u>ame:</div><input class="field nm" value="${esc(st.name)}"><div><u>Y</u>ear:</div><input class="field yr" value="${esc(st.year)}" style="width:60px"></div>
+        <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length ? "" : "disabled"}>Install it from its CD images${s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
+        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It's installed already. The game's program:</label>
+        <select class="field prog" size="5">${s.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}  (${x.kind === "win" ? "Windows" : "MS-DOS"})</option>`).join("")}</select>`;
+      $(".nm", pg).oninput = (e) => { st.name = e.target.value; };
+      $(".yr", pg).oninput = (e) => { st.year = e.target.value; };
+      $$("input[name=m]", pg).forEach((r) => { r.onchange = () => { st.mode = r.value; $(".prog", pg).disabled = st.mode !== "installed"; }; });
+      $(".prog", pg).disabled = st.mode !== "installed";
+      $(".prog", pg).onchange = (e) => { st.program = e.target.value; };
+    } else {
+      const how = st.mode === "disc"
+        ? "Rust-DOS installs it from its CD images the first time you play it. Then come back to Games Setup and set its program."
+        : `Rust-DOS starts ${esc(st.program)}, with the game's folder as drive C:. What the game changes goes to Rust-DOS's saves, not into the folder.`;
+      pg.innerHTML = `<p>Click Finish to add <b>${esc(st.name)}</b>${st.year ? ` (${esc(st.year)})` : ""} to CD Games.</p><p>${how}</p>
+        <label class="wizopt" style="margin-top:18px"><input type="checkbox" class="alm" ${st.almanac ? "checked" : ""}>Ask almanac.rust-dos.com for the settings it plays best with</label>`;
+      $(".alm", pg).onchange = (e) => { st.almanac = e.target.checked; };
+    }
+  };
+  back.onclick = () => { step--; draw(); };
+  next.onclick = async () => {
+    if (step === 0) {
+      if (!st.dir.trim()) return msgBox("Add Game", "Type the game's folder, or click Browse.", "warn");
+      const s = await setupCall("/api/scan", { path: st.dir.trim() });
+      if (!s) return;
+      if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year, mode: s.mode, program: s.programs[0]?.rel || "" });
+      st.scan = s;
+      if (!s.discs.length && !s.programs.length) return msgBox("Add Game", "There are no CD images or programs in that folder.", "warn");
+    } else if (step === 1) {
+      if (!st.name.trim()) return msgBox("Add Game", "Give the game a name.", "warn");
+      if (st.year && !/^\d{4}$/.test(st.year.trim())) return msgBox("Add Game", "The year is four digits, such as 1998.", "warn");
+      if (st.mode === "installed" && !st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
+    } else {
+      next.disabled = back.disabled = true;
+      const r = await setupCall("/api/addgame", { dir: st.scan.dir, name: st.name.trim(), year: st.year.trim(), mode: st.mode, program: st.program, almanac: st.almanac });
+      next.disabled = back.disabled = false;
+      if (!r) return;
+      W.close();
+      await afterSetupChange();
+      msgBox("Add Game", `${esc(st.name)} is in CD Games now.` + (st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
+      done?.(await api("/api/setupinfo").catch(() => null));
+      return;
+    }
+    step++; draw();
+  };
+  W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
+  draw();
+  centre(W);
+  return W;
+}
+
+async function setProgramDialog(o, done) {
+  const r = await setupCall("/api/programs", { file: o.file });
+  if (!r) return;
+  if (!r.programs.length) return msgBox("Games Setup", `There are no programs in ${esc(o.name)}'s drive C: yet. Play it once to install it.`, "warn");
+  let sel = 0;
+  const W = dialog(`Set Program`, `<div class="dlgbody">Pick the program that starts ${esc(o.name)}:<div class="listbox sunken" style="height:150px;margin-top:6px">${r.programs.map((x, i) => `<div class="${i ? "" : "sel"}">${esc(x.rel)}</div>`).join("")}</div></div>`,
+    [["OK", () => { setupCall("/api/setprogram", { file: o.file, program: r.programs[sel].rel }).then((res) => res && done?.(res)); }, true], ["Cancel"]], { w: 380 });
+  $$(".listbox div", W.body).forEach((d, i) => { d.onmousedown = () => { $$(".listbox div", W.body).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = i; }; });
+}

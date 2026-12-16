@@ -42,6 +42,18 @@ fn to_http(r: core::Resp) -> tauri::http::Response<Vec<u8>> {
     b.body(r.body).unwrap_or_default()
 }
 
+/// The chosen screen area's zoom, but never so big that the desktop is less than 480 pixels tall:
+/// a small window (or a slip of the slider) must leave the desktop usable.
+fn fit_zoom(win: &tauri::WebviewWindow) {
+    let mut z = core::scale();
+    if let (Ok(size), Ok(sf)) = (win.inner_size(), win.scale_factor()) {
+        if size.height > 0 && !win.is_minimized().unwrap_or(false) {
+            z = z.min(size.height as f64 / sf / 480.0).max(0.25);
+        }
+    }
+    let _ = win.set_zoom(z);
+}
+
 fn serve(port: u16) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
         Ok(s) => s,
@@ -141,15 +153,21 @@ fn main() {
                 .initialization_script("window.NATIVE98 = true;")
                 .zoom_hotkeys_enabled(false)
                 .build()?;
-            let _ = win.set_zoom(core::scale());
+            fit_zoom(&win);
+            let w2 = win.clone();
+            win.on_window_event(move |e| {
+                if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } = e {
+                    fit_zoom(&w2);
+                }
+            });
             if let Ok(hwnd) = win.hwnd() {
                 core::st().hwnd.store(hwnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
             }
             let handle = app.handle().clone();
             let _ = core::st().ui.set(Box::new(move |cmd| match cmd {
-                core::Ui::Zoom(z) => {
+                core::Ui::Zoom(_) => {
                     if let Some(w) = handle.get_webview_window("main") {
-                        let _ = w.set_zoom(z);
+                        fit_zoom(&w);
                     }
                 }
                 core::Ui::Exit => handle.exit(0),

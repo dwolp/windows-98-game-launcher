@@ -423,15 +423,17 @@ function renderItems(container, items, view, opts) {
     const small = view === "list" || view === "small";
     items.forEach((it) => {
       const d = el("div", "item");
+      const lw = view === "thumbs" ? 108 : view === "large" ? 71 : 0;
+      const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
       if (view === "thumbs" && it.kind === "game" && it.g.c !== "own") {
         d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="/img?id=${encodeURIComponent(it.g.id)}" alt=""
-          onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div><span class="lb">${esc(itemName(it))}</span>`;
+          onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
       } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
-        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div><span class="lb">${esc(itemName(it))}</span>`;
+        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div>${lb}`;
       } else if (view === "thumbs") {
-        d.innerHTML = `<div class="thumb">${icw(itemIcon(it), 32, false, exoBadge(it))}</div><span class="lb">${esc(itemName(it))}</span>`;
+        d.innerHTML = `<div class="thumb">${icw(itemIcon(it), 32, false, exoBadge(it))}</div>${lb}`;
       } else {
-        d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}<span class="lb">${esc(itemName(it))}</span>`;
+        d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}${lb}`;
       }
       frag.appendChild(d);
       els.push(d);
@@ -1382,6 +1384,36 @@ function renderDesktop() {
   };
 }
 // Windows 98 stops a long icon name after two lines with "..." (shown whole when selected)
+// Two lines and "...", as Explorer cuts icon names, measured on a canvas (no page layout,
+// so a folder of thousands of games opens as fast as before).
+const _fit = { ctx: null, cache: new Map() };
+function fitLabel(name, width, lines = 2) {
+  const key = width + "|" + name;
+  if (_fit.cache.has(key)) return _fit.cache.get(key);
+  if (!_fit.ctx) { _fit.ctx = document.createElement("canvas").getContext("2d"); _fit.ctx.font = '11px "MS Sans Serif 98"'; }
+  const w = (t) => _fit.ctx.measureText(t).width;
+  const wrap = (text) => {           // greedy word wrap; a word too long for a line breaks anywhere
+    const out = []; let line = "";
+    for (const word of text.split(" ")) {
+      const t = line ? line + " " + word : word;
+      if (w(t) <= width) { line = t; continue; }
+      if (line) out.push(line);
+      line = word;
+      while (w(line) > width) { let i = line.length - 1; while (i > 1 && w(line.slice(0, i)) > width) i--; out.push(line.slice(0, i)); line = line.slice(i); }
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  let res = name;
+  if (wrap(name).length > lines) {
+    const words = name.split(" ");
+    res = null;
+    for (let n = words.length - 1; n >= 1 && !res; n--) { const t = words.slice(0, n).join(" ") + "..."; if (wrap(t).length <= lines) res = t; }
+    for (let t = name; !res && t.length > 1;) { t = t.slice(0, -1); if (wrap(t + "...").length <= lines) res = t + "..."; }
+  }
+  _fit.cache.set(key, res);
+  return res;
+}
 function shortenLabel(span, name) {
   const lh = parseFloat(getComputedStyle(span).lineHeight) || 15;
   if (span.offsetHeight <= lh * 2 + 2) return;

@@ -314,3 +314,10 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 /* Win98 tooltip */
 #tip98 { position: fixed; z-index: 200000; display: none; pointer-events: none; background: #ffffe1; color: #000;
   border: 1px solid #000; padding: 1px 3px 2px; font: 11px "MS Sans Serif 98", "MS Sans Serif", sans-serif; white-space: nowrap; }
+
+/* Folder icon names: two lines and "..." (cut in app.js); the selected one shows in full */
+.view-large .item .lb, .view-thumbs .item .lb { max-height: none; overflow: visible; }
+.item .lb .full { display: none; }
+.item.sel { position: relative; z-index: 1; }
+.item.sel .lb .short { display: none; }
+.item.sel .lb .full { display: inline; }

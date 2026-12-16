@@ -19,7 +19,18 @@
   <div id="tasks"></div>
   <div id="tray"><span id="clock"></span></div>
 </div>
-<script src="icons.js"></script>
-<script src="app.js"></script>
+<script>
+// A screen resolution picked in Display > Settings: the desktop goes in a frame of that size (host.js)
+(function () {
+  let res = null;
+  try { res = JSON.parse(localStorage.getItem("res")); } catch (e) {}
+  if (res && res.w > 0 && res.h > 0 && window === top && !/demo=/.test(location.hash)) {
+    window.HOST98 = res;
+    document.write('<script src="host.js"><\/script>');
+  } else {
+    document.write('<script src="icons.js"><\/script><script src="app.js"><\/script>');
+  }
+})();
+</script>
 </body>
 </html>

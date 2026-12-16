@@ -2,6 +2,11 @@
 // Icons, bitmaps, sounds and the font come from eXo's own Windows 98 SE.
 "use strict";
 
+// In a fixed screen resolution the desktop is in a frame (host.js): the app's own things are the top page's
+const FRAMED = window !== top;
+if (FRAMED && !window.NATIVE98) { try { window.NATIVE98 = top.NATIVE98; } catch {} }
+const reloadAll = (url) => (url ? top.location.replace(url) : top.location.reload());
+
 // ------------------------------------------------------------------ basics
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1448,7 +1453,7 @@ function goodbye(what) {
       setTimeout(() => api("/api/shutdown", {}).finally(() => window.close()), 2500);
     }, Math.max(2600, (s.duration || 0) * 1000));
   } else {
-    setTimeout(() => location.reload(), 2600);
+    setTimeout(() => reloadAll(), 2600);
   }
 }
 
@@ -1524,19 +1529,13 @@ function drawCrt() {
   }
   ctx.putImageData(im, 0, 0);
 }
-function screenAreas() {
-  // what the window has room for (the whole screen when full screen), in real pixels
-  const pw = Math.round(innerWidth * devicePixelRatio), ph = Math.round(innerHeight * devicePixelRatio);
-  const out = [];
-  for (const h of [480, 600, 720, 768, 864, 900, 960, 1024, 1080, 1200, 1440, 1600, 2160]) if (h < ph - 8) out.push({ scale: ph / h, w: Math.round(pw * h / ph), h });
-  out.push({ scale: 1, w: pw, h: ph });
-  return out;
-}
+// Display > Settings > Screen area: the usual 4:3 and 16:9 resolutions, up to what the screen has
+const RESOLUTIONS = [["4:3", [[640, 480], [800, 600], [1024, 768], [1152, 864], [1280, 960], [1400, 1050], [1600, 1200], [2048, 1536]]],
+  ["16:9", [[1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160]]]];
 function showDisplay() {
   const d = deskSettings();
-  const areas = screenAreas();
-  let area = areas.reduce((b, a, i) => (Math.abs(a.scale - SCALE) < Math.abs(areas[b].scale - SCALE) ? i : b), areas.length - 1);
-  let moved = false;
+  const resNow = store.get("res", null);
+  let res = resNow;
   // The preview screen is 152 px wide for the whole desktop, so wallpapers shrink with it.
   const monitor = () => `<div class="monitor"><div class="scr" style="background-color:${d.color};--wsz:${(152 / innerWidth * 100).toFixed(1)}% auto;${wallCss(d, 2).replace("background-size:auto", "")}"></div></div>`;
   const sv = saverSettings();
@@ -1545,7 +1544,7 @@ function showDisplay() {
     store.set("crt", crt); applyCrt();
     store.set("desk", d); applyDesk();
     store.set("saver", sv);
-    if (moved && Math.abs(areas[area].scale - SCALE) > 0.01) setScreenArea(areas[area]);
+    if (JSON.stringify(res) !== JSON.stringify(resNow)) setResolution(res);
   };
   const W = dialog("Display Properties", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 404 });
   tabbed(W, ["Background", "Screen Saver", "Appearance", "Effects", "Web", "Settings"], [
@@ -1613,24 +1612,34 @@ function showDisplay() {
     (p) => { p.innerHTML = `<label><input type="checkbox" disabled> <span><u>V</u>iew my Active Desktop as a web page</span></label>`; },
     (p) => {
       p.innerHTML = `<div class="monitor"><div class="scr" style="background:${d.color}"></div></div>
-        <div>Display:<br>Your screen on Rust-DOS's Windows 98</div>
+        <div>Display:<br>Plug and Play Monitor on Standard PCI Graphics Adapter (VGA)</div>
         <div style="display:flex;gap:10px;margin-top:12px"><fieldset style="flex:1;margin:0"><legend><u>C</u>olors</legend><select class="field" disabled style="width:100%"><option>True Color (32 bit)</option></select></fieldset>
-        <fieldset style="flex:1;margin:0"><legend><u>S</u>creen area</legend><div style="display:flex;align-items:center;gap:6px"><span>Less</span>
-          <input type="range" class="area" min="0" max="${areas.length - 1}" value="${area}" style="flex:1;width:80px"><span>More</span></div>
-          <div class="at" style="text-align:center"></div></fieldset></div>`;
-      const txt = () => { $(".at", p).textContent = `${areas[area].w} by ${areas[area].h} pixels`; };
-      $(".area", p).oninput = (e) => { area = +e.target.value; moved = true; txt(); };
+        <fieldset style="flex:1;margin:0"><legend><u>S</u>creen area</legend><select class="field area" style="width:100%"></select>
+          <div class="at" style="margin-top:4px"></div></fieldset></div>`;
+      // the screen's own pixels (the whole monitor, not only the window)
+      const sw = Math.round(screen.width * devicePixelRatio), sh = Math.round(screen.height * devicePixelRatio);
+      const sel = $(".area", p);
+      sel.innerHTML = `<option value="">Fit the window</option>` + RESOLUTIONS.map(([g, list]) => `<optgroup label="${g}">` +
+        list.filter(([w, h]) => w <= sw && h <= sh).map(([w, h]) => `<option value="${w}x${h}">${w} by ${h} pixels</option>`).join("") + "</optgroup>").join("");
+      sel.value = res ? `${res.w}x${res.h}` : "";
+      if (sel.selectedIndex < 0) sel.value = "";
+      const txt = () => {
+        $(".at", p).textContent = res ? "Scaled to fit, with black bars where the shapes differ." : "The desktop fills the window, whatever its shape.";
+      };
+      sel.onchange = () => { const [w, h] = sel.value.split("x").map(Number); res = sel.value ? { w, h } : null; txt(); };
       txt();
     },
   ]);
   centre(W);
   return W.el;
 }
-async function setScreenArea(a) {
+async function setResolution(res) {
   document.body.innerHTML = "";
   document.body.style.background = "#000";
-  try { await api("/api/screen", { scale: a.scale }); } catch {}
-  location.replace("/?resumed=1");   // the window zooms in place
+  if (res) store.set("res", res); else localStorage.removeItem("res");
+  // no zoom on the top page: the frame is scaled to fit, and "Fit the window" is the screen's own pixels
+  if (Math.abs(SCALE - 1) > 0.01) { try { await api("/api/screen", { scale: 1 }); } catch {} }
+  reloadAll("/?resumed=1");
 }
 
 // ------------------------------------------------------------------ Find
@@ -2429,6 +2438,7 @@ function demo() {
   if (d === "welcomehover") { const W = showWelcome(); setTimeout(() => $$(".wlitem", W.body)[2]?.dispatchEvent(new MouseEvent("mouseenter")), 100); }
   if (d === "startover") showGamesSetup(2).then((W) => $(".reset", W.el)?.click());
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
+  if (d === "displaysettings") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[5]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {
     const some = GAMES.filter((g) => g.i).slice(0, 4);
@@ -2798,7 +2808,7 @@ function startOver(setupW) {
       if (DEMO) return;
       if (personal) localStorage.clear();
       setupW?.close();
-      location.replace("/");
+      reloadAll("/");
     }], ["Cancel", null, true]], { w: 420 });
   sound("default");
   return W;

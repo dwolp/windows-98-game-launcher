@@ -137,7 +137,7 @@ class Browser:
         r = self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True}, session)
         return r.get("result", {}).get("value")
 
-    def capture(self, url, settle=1.0, timeout=30):
+    def capture(self, url, settle=1.0, timeout=30, scale=1):
         """Open url in a fresh, separate profile (no storage shared with other captures), wait until
         the page is ready, let it settle, and return (png bytes or None, page errors)."""
         ctx = self.call("Target.createBrowserContext")["browserContextId"]
@@ -145,7 +145,7 @@ class Browser:
             tid = self.call("Target.createTarget", {"url": "about:blank", "browserContextId": ctx})["targetId"]
             sid = self.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
             self.call("Emulation.setDeviceMetricsOverride",
-                      {"width": self.w, "height": self.h, "deviceScaleFactor": 1, "mobile": False}, sid)
+                      {"width": self.w, "height": self.h, "deviceScaleFactor": scale, "mobile": False}, sid)
             for d in ("Runtime.enable", "Log.enable", "Page.enable"):
                 self.call(d, session=sid)
             self.events.clear()

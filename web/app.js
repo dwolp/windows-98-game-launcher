@@ -1211,6 +1211,60 @@ function applyDesk() {
   document.body.style.setProperty("--desk", d.color);
   $("#desktop").style.cssText = wallCss(d);
 }
+// ------------------------------------------------------------------ monitor look (Display > Effects)
+// Rust-DOS's CRT looks for the desktop. They're drawn over the page at the screen's own pixels, one
+// scanline per desktop pixel row, so a zoom that isn't a whole number blends instead of making a grid;
+// with fewer than about 3 screen pixels per row the lines fade, as in Rust-DOS. No curved glass: the
+// page can't make clicks follow a curve.
+const CRT_LOOKS = [["none", "None"], ["scanlines", "Scanlines (VGA monitor)"], ["aperture", "Aperture grille"], ["crt", "CRT (shadow mask, rounded tube)"]];
+const crtSettings = () => ({ look: "none", glow: 20, ...store.get("crt", {}) });
+// how dark the gaps between lines get, and how much the phosphor mask takes from the other colours
+const CRT_LOOK = { scanlines: { lines: 0.5, mask: 0, bright: 1.15 }, aperture: { lines: 0.35, mask: 0.3, bright: 1.25 }, crt: { lines: 0.4, mask: 0.25, bright: 1.25 } };
+let crtTimer = 0;
+function applyCrt() {
+  const c = crtSettings(), look = CRT_LOOK[c.look];
+  let ov = document.getElementById("crt");
+  if (!look) { ov?.remove(); document.body.style.filter = ""; return; }
+  if (!ov) {
+    // outside <body>, so the glow doesn't blur the lines
+    ov = el("div"); ov.id = "crt";
+    ov.innerHTML = `<canvas></canvas><div class="vig"></div><svg width="0" height="0" style="position:absolute"><filter id="crtglow" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="b"/><feComponentTransfer in="b" result="g"><feFuncR type="linear" slope="0"/><feFuncG type="linear" slope="0"/><feFuncB type="linear" slope="0"/></feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="g" mode="screen"/></filter></svg>`;
+    document.documentElement.appendChild(ov);
+    addEventListener("resize", () => { clearTimeout(crtTimer); crtTimer = setTimeout(() => document.getElementById("crt") && drawCrt(), 100); });
+  }
+  ov.className = c.look;
+  for (const f of ov.querySelectorAll("feFuncR, feFuncG, feFuncB")) f.setAttribute("slope", (c.glow / 100 * 0.8).toFixed(3));
+  ov.querySelector("feGaussianBlur").setAttribute("stdDeviation", (1 + c.glow / 50).toFixed(2));
+  document.body.style.filter = `brightness(${look.bright})` + (c.glow > 0 ? " url(#crtglow)" : "");
+  drawCrt();
+}
+function drawCrt() {
+  const ov = document.getElementById("crt"), look = CRT_LOOK[crtSettings().look];
+  if (!ov || !look) return;
+  const cv = ov.querySelector("canvas"), dpr = devicePixelRatio;
+  const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+  cv.width = w; cv.height = h;
+  const fade = Math.min(1, Math.max(0, (dpr - 1) / 2));   // screen pixels per desktop row: 1 none, 3 full
+  const gap = 0.4;                                          // the dark part of each row
+  const cum = (u) => Math.floor(u) * gap + Math.max(0, (u - Math.floor(u)) - (1 - gap));
+  const rows = new Float32Array(h);
+  for (let y = 0; y < h; y++) {
+    const u0 = y / dpr, u1 = (y + 1) / dpr;
+    rows[y] = 1 - look.lines * fade * (cum(u1) - cum(u0)) / (u1 - u0);
+  }
+  const ctx = cv.getContext("2d"), im = ctx.createImageData(w, h), px = im.data;
+  const m = 1 - look.mask, dots = ov.className === "crt";
+  for (let y = 0, i = 0; y < h; y++) {
+    const r = rows[y] * 255, shift = dots ? (Math.floor(y / 2) % 2) * 2 : 0;   // the shadow mask's triads, staggered
+    for (let x = 0; x < w; x++, i += 4) {
+      const ch = (x + shift) % 3;
+      px[i] = ch === 0 ? r : r * m; px[i + 1] = ch === 1 ? r : r * m; px[i + 2] = ch === 2 ? r : r * m; px[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+}
 function screenAreas() {
   // what the window has room for (the whole screen when full screen), in real pixels
   const pw = Math.round(innerWidth * devicePixelRatio), ph = Math.round(innerHeight * devicePixelRatio);
@@ -1227,7 +1281,9 @@ function showDisplay() {
   // The preview screen is 152 px wide for the whole desktop, so wallpapers shrink with it.
   const monitor = () => `<div class="monitor"><div class="scr" style="background-color:${d.color};--wsz:${(152 / innerWidth * 100).toFixed(1)}% auto;${wallCss(d, 2).replace("background-size:auto", "")}"></div></div>`;
   const sv = saverSettings();
+  const crt = crtSettings();
   const apply = () => {
+    store.set("crt", crt); applyCrt();
     store.set("desk", d); applyDesk();
     store.set("saver", sv);
     if (moved && Math.abs(areas[area].scale - SCALE) > 0.01) setScreenArea(areas[area]);
@@ -1281,7 +1337,20 @@ function showDisplay() {
       };
       draw();
     },
-    (p) => { p.innerHTML = `<fieldset><legend>Visual effects</legend><label><input type="checkbox" checked disabled> <span><u>A</u>nimate windows, menus and lists</span></label></fieldset>`; },
+    (p) => {
+      p.innerHTML = `<fieldset><legend>Monitor</legend>
+          <div style="display:grid;grid-template-columns:60px 1fr;gap:8px;align-items:center">
+            <span><u>L</u>ook:</span><select class="field look">${CRT_LOOKS.map(([k, n]) => `<option value="${k}" ${k === crt.look ? "selected" : ""}>${n}</option>`).join("")}</select>
+            <span><u>G</u>low:</span><div style="display:flex;align-items:center;gap:6px"><span>None</span><input type="range" class="glow" min="0" max="100" step="5" value="${crt.glow}" style="flex:1"><span>Most</span></div></div>
+          <div style="margin-top:8px">The look of a monitor of the time, like Rust-DOS's CRT shaders. Its lines show best with a small
+            screen area (Settings tab) or in full screen.</div></fieldset>
+        <fieldset style="margin-top:8px"><legend>Visual effects</legend><label><input type="checkbox" checked disabled> <span><u>A</u>nimate windows, menus and lists</span></label></fieldset>`;
+      const glow = $(".glow", p);
+      const sync = () => { glow.disabled = crt.look === "none"; };
+      $(".look", p).onchange = (e) => { crt.look = e.target.value; sync(); };
+      glow.oninput = () => { crt.glow = +glow.value; };
+      sync();
+    },
     (p) => { p.innerHTML = `<label><input type="checkbox" disabled> <span><u>V</u>iew my Active Desktop as a web page</span></label>`; },
     (p) => {
       p.innerHTML = `<div class="monitor"><div class="scr" style="background:${d.color}"></div></div>
@@ -1296,6 +1365,7 @@ function showDisplay() {
     },
   ]);
   centre(W);
+  return W.el;
 }
 async function setScreenArea(a) {
   document.body.innerHTML = "";
@@ -1955,6 +2025,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
   setInterval(() => fetch("/api/ping").catch(() => {}), 30000);
   buildTaskbar();
   applyDesk();
+  applyCrt();
   const quiet = /resumed=1/.test(location.search) || /demo=/.test(location.hash);
   try {
     await loadGames();
@@ -2025,6 +2096,8 @@ function demo() {
   if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "pcgames") openFolder(child(ROOT, { type: "coll", c: "pc" }));
+  if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
+  if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {
     const some = GAMES.filter((g) => g.i).slice(0, 4);
     store.set("favorites", some.slice(0, 3).map((g) => g.id));

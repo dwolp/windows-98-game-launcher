@@ -33,6 +33,8 @@ TAURI = ROOT / "tauri"
 RUST_EXE = TAURI / "target" / "release" / "windows98se.exe"
 
 # name: (demo, seconds to let the demo's own timers run, compare with the last run?)
+# Views taken with more screen pixels per page pixel (the CRT look's lines need about 3)
+SCALES = {"crt": 3}
 VIEWS = {
     "desktop":    ("desktop", 0.5, True),
     "labels":     ("labels", 0.5, True),
@@ -68,6 +70,8 @@ VIEWS = {
     "pcgames":    ("pcgames", 1.0, True),
     "favorites":  ("favorites", 1.2, True),
     "played":     ("played", 1.0, True),
+    "crt":        ("crt", 1.0, True),
+    "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),
     "pipes":      ("pipes", 1.5, False),
     "flying":     ("flying", 1.5, False),
@@ -159,7 +163,7 @@ def main(names):
             for name in names:
                 demo, settle, _ = VIEWS[name]
                 t = time.time()
-                png, errors = b.capture(f"http://127.0.0.1:{PORT}/#demo={demo}", settle)
+                png, errors = b.capture(f"http://127.0.0.1:{PORT}/#demo={demo}", settle, scale=SCALES.get(name, 1))
                 cur = SHOTS / f"{name}.png"
                 cur.unlink(missing_ok=True)
                 if png:

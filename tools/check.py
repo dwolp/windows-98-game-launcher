@@ -66,8 +66,6 @@ VIEWS = {
     "browse":     ("browse", 1.5, True),
     "addgame":    ("addgame", 1.5, True),
     "details":    ("details", 1.5, True),
-    "testing":    ("testing", 1.0, True),
-    "report":     ("report", 0.8, True),
     "pcgames":    ("pcgames", 1.0, True),
     "favorites":  ("favorites", 1.2, True),
     "played":     ("played", 1.0, True),

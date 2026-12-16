@@ -26,15 +26,11 @@ pub struct Paths {
     pub rustdos: PathBuf,
     pub launchers: PathBuf,
     pub library: PathBuf,
-    pub tracker: PathBuf,
 }
 
 impl Paths {
     fn kit(&self) -> PathBuf {
         self.rustdos.join("exo-kit")
-    }
-    fn notes(&self) -> PathBuf {
-        self.tracker.parent().map(Path::to_path_buf).unwrap_or_default()
     }
     fn rustdos_list(&self) -> PathBuf {
         self.rustdos.parent().unwrap_or(&self.rustdos).join("rust-dos (games list).bat")
@@ -94,8 +90,6 @@ pub struct St {
     img: Mutex<HashMap<String, Arc<ImgIndex>>>,
     img_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     flags: Mutex<HashMap<String, (bool, bool)>>,
-    tracker: Mutex<(Option<SystemTime>, Arc<HashMap<String, Value>>)>,
-    sysinfo: Mutex<Option<(String, String)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
     watchers: AtomicUsize,
@@ -171,14 +165,12 @@ pub fn init(home: PathBuf, readonly: bool) {
         settings,
         readonly,
         token,
-        paths: RwLock::new(Paths { rustdos: PathBuf::new(), launchers: PathBuf::new(), library: PathBuf::new(), tracker: PathBuf::new() }),
+        paths: RwLock::new(Paths { rustdos: PathBuf::new(), launchers: PathBuf::new(), library: PathBuf::new() }),
         colls: RwLock::new(vec![]),
         games: RwLock::new(Arc::new(GameList::default())),
         img: Mutex::new(HashMap::new()),
         img_locks: Mutex::new(HashMap::new()),
         flags: Mutex::new(HashMap::new()),
-        tracker: Mutex::new((None, Arc::new(HashMap::new()))),
-        sysinfo: Mutex::new(None),
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
         watchers: AtomicUsize::new(0),
@@ -196,8 +188,8 @@ pub fn init(home: PathBuf, readonly: bool) {
 }
 
 /// The folders from settings.json. Rust-DOS's is what Setup (the first start) or Games Setup was
-/// told, nothing until then; what settings.json doesn't say comes from it: Launchers, library and
-/// notes beside its folder, as in E:\rust-dos\{rust-dos, Launchers, library, notes}.
+/// told, nothing until then; what settings.json doesn't say comes from it: Launchers and library
+/// beside its folder, as in E:\rust-dos\{rust-dos, Launchers, library}.
 fn paths_from_settings() -> Paths {
     let s0 = read_settings();
     let set = |k: &str| s0.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -206,7 +198,6 @@ fn paths_from_settings() -> Paths {
     Paths {
         launchers: set("launchers").unwrap_or_else(|| beside.join("Launchers")),
         library: set("library").unwrap_or_else(|| beside.join("library")),
-        tracker: set("tracker").unwrap_or_else(|| beside.join("notes").join("Game test tracker.md")),
         rustdos,
     }
 }
@@ -1584,252 +1575,6 @@ fn set_program(file: &str, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ------------------------------------------------- test results and issue drafts
-
-re!(TRAIL_YEAR, r"\s*\(\d{4}\)$");
-re!(THE_SUFFIX, r"^(.*), (the|a|an)$");
-re!(NON_ALNUM, r"[^a-z0-9]+");
-re!(TRACK_GAME, r"^(.*?)\s*\((\d{4})\)(.*)$");
-re!(WORKS_FIRST, r"^(reported|works)\b");
-re!(BAD_FIRST, r"^(issue|broken)\b");
-re!(BAD_ANY, r"\b(issue|broken|crash)");
-re!(ALM_GREEN, r"#(\d+) green");
-re!(ISSUE_NUM, r"#(\d{3,5})");
-
-fn tkey(title: &str, year: &str) -> String {
-    let t = TRAIL_YEAR.replace(title.trim().to_lowercase().as_str(), "").replace('&', " and "); // eXo has "Broken Sword: ... (1997)"
-    let t = THE_SUFFIX.replace(&t, "$2 $1").into_owned(); // "Curse of Monkey Island, The"
-    let t = t.replace(['\'', '\u{2019}'], "");
-    format!("{}|{}", NON_ALNUM.replace_all(&t, " ").trim(), year)
-}
-
-fn tracker_rows() -> Arc<HashMap<String, Value>> {
-    let path = st().paths.read().unwrap().tracker.clone();
-    let Ok(mtime) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return Arc::new(HashMap::new()) };
-    {
-        let t = st().tracker.lock().unwrap();
-        if t.0 == Some(mtime) {
-            return t.1.clone();
-        }
-    }
-    let mut rows = HashMap::new();
-    for line in read_text(&path).unwrap_or_default().lines() {
-        if !line.starts_with("| ") || line.starts_with("| Game ") || line.starts_with("|---") {
-            continue;
-        }
-        let tr = line.trim();
-        let inner = tr.get(1..tr.len().saturating_sub(1)).unwrap_or("");
-        let cells: Vec<&str> = inner.split('|').map(str::trim).collect();
-        if cells.len() < 7 {
-            continue;
-        }
-        let (game, version, status, tested, notes, issue, almanac) = (cells[0], cells[1], cells[2], cells[3], cells[4], cells[5], cells[6]);
-        let Some(m) = TRACK_GAME.captures(game) else { continue };
-        let (title, year, tags) = (m[1].to_string(), m[2].to_string(), m[3].to_lowercase());
-        let low = status.to_lowercase();
-        // the status's first word decides; a mixed one goes by its worst part
-        let code = if low.starts_with("works with fix") {
-            "fix"
-        } else if WORKS_FIRST.is_match(&low) {
-            "ok"
-        } else if BAD_FIRST.is_match(&low) {
-            "bad"
-        } else if low.starts_with("testing") {
-            "test"
-        } else if BAD_ANY.is_match(&low) {
-            "bad"
-        } else if low.contains("works") {
-            "ok"
-        } else {
-            ""
-        };
-        let mut cs: Vec<&str> = [("dos", "exodos"), ("w9x", "exowin9x"), ("w3x", "exowin3x")]
-            .iter()
-            .filter(|(_, w)| tags.contains(w))
-            .map(|(k, _)| *k)
-            .collect();
-        cs.sort();
-        let both = format!("{issue} {status}");
-        let mut issues: Vec<String> = ISSUE_NUM.captures_iter(&both).map(|c| c[1].to_string()).collect();
-        issues.sort_by_key(|x| x.parse::<u32>().unwrap_or(0));
-        issues.dedup();
-        let alm = ALM_GREEN.captures(almanac).map(|c| c[1].to_string()).unwrap_or_default();
-        rows.insert(
-            tkey(&title, &year),
-            json!({"s": code, "status": status.replace("**", ""), "version": version, "tested": tested, "notes": notes,
-                   "issues": issues, "almanac": alm, "colls": cs}),
-        );
-    }
-    let rows = Arc::new(rows);
-    *st().tracker.lock().unwrap() = (Some(mtime), rows.clone());
-    rows
-}
-
-fn tracker_for(g: &Game) -> Option<Value> {
-    let rows = tracker_rows();
-    let mut row = rows.get(&tkey(&g.t, &g.y));
-    if row.is_none() && g.t.contains(':') {
-        // "Independence War: The Starship Simulator" as "Independence War"
-        row = rows.get(&tkey(g.t.split(':').next().unwrap_or(""), &g.y));
-    }
-    let row = row?;
-    let cs = row["colls"].as_array().cloned().unwrap_or_default();
-    if !cs.is_empty() && !cs.iter().any(|c| c.as_str() == Some(g.c.as_str())) {
-        return None;
-    }
-    Some(row.clone())
-}
-
-/// The Rust-DOS profile a game starts with: the kit's for eXo games, the launcher's for our own.
-fn game_profile(g: &Game) -> Option<PathBuf> {
-    if g.c == "own" {
-        return own_profile(g);
-    }
-    let folder = name_of(Path::new(&parent(&g.app)));
-    let gdir = rustdos().join("games");
-    if g.c == "dos" || g.c == "w3x" {
-        let f = kit().join(if g.c == "dos" { "dos-profiles.txt" } else { "w3-profiles.txt" });
-        for l in read_text(&f).unwrap_or_default().lines() {
-            let (k, v) = l.split_once('=').unwrap_or((l, ""));
-            let conf = gdir.join(format!("{}.conf", v.trim()));
-            if k.trim().to_lowercase() == folder.to_lowercase() && conf.is_file() {
-                return Some(conf);
-            }
-        }
-        return None;
-    }
-    let conf = gdir.join(format!("exo-{}-win.conf", slug(&folder)));
-    conf.is_file().then_some(conf)
-}
-
-fn system_info() -> (String, String) {
-    use std::os::windows::process::CommandExt;
-    if let Some(i) = st().sysinfo.lock().unwrap().clone() {
-        return i;
-    }
-    let v = std::process::Command::new(rustdos().join("rust-dos.exe"))
-        .arg("--version")
-        .creation_flags(0x0800_0000)
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    let v = v.strip_prefix("rust-dos").map(|x| x.trim_start().to_string()).unwrap_or(v);
-    let ps = "$o=(Get-CimInstance Win32_OperatingSystem).Caption -replace '^Microsoft ','';\
-              $g=(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Idd|Virtual|Basic|Remote|Parsec|Meta' } | Select-Object -First 1).Name; \"$o, $g\"";
-    let sys = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", ps])
-        .creation_flags(0x0800_0000)
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    let i = (if v.is_empty() { "?".into() } else { v }, if sys.is_empty() { "?".into() } else { sys });
-    *st().sysinfo.lock().unwrap() = Some(i.clone());
-    i
-}
-
-re!(BUILTIN_LINE, r"(?m)^\s*windows\s*=\s*builtin");
-
-/// A GitHub issue draft in the rust-dos issue form, saved in the notes folder. Nothing is posted.
-fn report_draft(g: &Game, what: &str) -> Result<Value, String> {
-    let (version, system) = system_info();
-    let runs = if g.c != "own" { runs_in(g) } else { "rd" };
-    let conf = game_profile(g);
-    let conf_text = conf.as_ref().and_then(|c| read_text(c).ok());
-    let title = if g.y.is_empty() { g.t.clone() } else { format!("{} ({})", g.t, g.y) };
-    let first = what.trim().lines().next().unwrap_or("").trim().trim_end_matches('.').to_string();
-    let folder = name_of(Path::new(&parent(&g.app)));
-    let windows = g.c == "w9x" || g.c == "w3x" || conf_text.as_ref().is_some_and(|t| BUILTIN_LINE.is_match(t));
-    let source = match g.c.as_str() {
-        "w9x" => "eXoWin9x",
-        "w3x" => "eXoWin3x",
-        _ => "eXoDOS",
-    };
-    let where_ = if g.c == "own" {
-        format!("{title}, set up by us from its own files (launcher {}).", name_of(Path::new(&g.app)))
-    } else if folder.to_lowercase() != title.to_lowercase() {
-        format!("{title}, as installed in {source} ({folder}).")
-    } else {
-        format!("{title}, as installed in {source}.")
-    };
-    let log: Vec<String> = notices()["log"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|l| l.as_str().map(String::from))
-        .filter(|l| l.to_lowercase().contains(&folder.to_lowercase()) || l.to_lowercase().contains(&g.t.to_lowercase()))
-        .collect();
-    let log = log[log.len().saturating_sub(5)..].to_vec();
-    let mut parts: Vec<String> = vec![
-        format!("Title: {title}: {}", if first.is_empty() { "(what goes wrong, in a few words)" } else { &first }),
-        "".into(),
-        "### Game or program".into(),
-        "".into(),
-        where_,
-        "".into(),
-        "### DOS or Windows".into(),
-        "".into(),
-        (if windows { "Windows" } else { "DOS" }).into(),
-        "".into(),
-    ];
-    if windows {
-        parts.extend([
-            "### For a Windows game, how did it run?".into(),
-            "".into(),
-            "In the built-in Windows (98 SE)".into(),
-            "".into(),
-        ]);
-    }
-    parts.extend(["### rust-dos version".into(), "".into(), version, "".into(), "### Your system".into(), "".into(), system, "".into(), "### Configuration".into(), "".into()]);
-    match (&conf, &conf_text) {
-        (Some(c), Some(t)) => parts.extend([format!("The game profile ({}):", name_of(c)), "".into(), "```ini".into(), t.trim().to_string(), "```".into(), "".into()]),
-        _ => parts.extend(["(The game profile wasn't found: paste it here.)".into(), "".into()]),
-    }
-    let w = what.trim();
-    parts.extend(["### What happens, and what you expected".into(), "".into(),
-                  (if w.is_empty() { "(What goes wrong, and what you expected to see.)" } else { w }).into(), "".into()]);
-    if !log.is_empty() {
-        parts.extend(["The desktop's play log for it:".into(), "".into(), "```".into()]);
-        parts.extend(log);
-        parts.extend(["```".into(), "".into()]);
-    }
-    let plays = match runs {
-        "rb" => "Rust-DOS's built-in Windows",
-        "rd" => "Rust-DOS",
-        "exo" => "eXo's DOSBox (not Rust-DOS)",
-        _ if windows => "Rust-DOS's built-in Windows",
-        _ => "Rust-DOS",
-    };
-    parts.extend([
-        "### How to reproduce it".into(),
-        "".into(),
-        format!("1. Start {title} (it plays in {plays})."),
-        "2. (Where it goes wrong, and how to get there.)".into(),
-        "".into(),
-    ]);
-    let notes = st().paths.read().unwrap().notes();
-    std::fs::create_dir_all(&notes).map_err(|e| e.to_string())?;
-    let base = format!("Rust-DOS issue draft - {}", safe_name(&g.t));
-    let mut f = notes.join(format!("{base}.md"));
-    let mut n = 2;
-    while f.exists() {
-        f = notes.join(format!("{base} ({n}).md"));
-        n += 1;
-    }
-    let text = parts.join("\n");
-    write_text(&f, &text).map_err(|e| e.to_string())?;
-    Ok(json!({"name": name_of(&f), "path": pstr(&f), "text": text}))
-}
-
-fn open_draft(name: &str) -> Result<(), String> {
-    let notes = st().paths.read().unwrap().notes();
-    let f = notes.join(name_of(Path::new(name)));
-    if ext_of(&name_of(&f)) != ".md" || !f.is_file() {
-        return Err(format!("There's no draft named '{name}'."));
-    }
-    open_with_windows(&f, Some("notepad.exe"))
-}
-
 fn exe_icon(path: &str, size: u32) -> Option<Arc<Vec<u8>>> {
     let key = (path.to_string(), size);
     if let Some(v) = st().icons.lock().unwrap().get(&key) {
@@ -2048,11 +1793,6 @@ fn get(r: &Req) -> Resp {
                 o.insert("x".into(), json!(x));
                 o.insert("r".into(), json!(runs_in(g)));
                 o.insert("me".into(), json!(if m { ext_of(&g.man) } else { String::new() }));
-                if let Some(tr) = tracker_for(g) {
-                    o.insert("ts".into(), tr["s"].clone());
-                    o.insert("ti".into(), tr["issues"].clone());
-                    o.insert("ta".into(), tr["almanac"].clone());
-                }
                 slim.push(Value::Object(o));
             }
             let s0 = read_settings();
@@ -2063,10 +1803,6 @@ fn get(r: &Req) -> Resp {
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
                                           "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "exodosDosbox": exodos_in_dosbox(), "plays": read_plays(),
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
-        }
-        "/api/tracker" => {
-            let gl = games();
-            return Resp::json(200, json!({"row": gl.get(&qid).and_then(tracker_for)}));
         }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
         "/api/info" => {
@@ -2173,11 +1909,6 @@ fn post(r: &Req) -> Resp {
         "/api/addgame" => Some(add_game(&data)),
         "/api/programs" => Some(installed_programs(s(&data, "file")).map(|p| json!({"programs": p}))),
         "/api/setprogram" => Some(set_program(s(&data, "file"), s(&data, "program")).map(|_| setup_info())),
-        "/api/report" => Some(match gl.get(&id).filter(|g| g.c != "pc") {
-            Some(g) => report_draft(g, s(&data, "what")),
-            None => Err("'not a Rust-DOS game'".into()),
-        }),
-        "/api/opendraft" => Some(open_draft(s(&data, "name")).map(|_| json!({"ok": true}))),
         "/api/removegame" => Some(remove_game(s(&data, "file"), &id).map(|_| setup_info())),
         _ => None,
     };

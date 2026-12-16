@@ -1559,7 +1559,6 @@ function renderDesktop() {
     { id: "mycomputer", name: "My Computer", icon: "computer", open: () => openFolder(MYCOMP), props: () => showFolderProps(MYCOMP) },
     { id: "mygames", name: "My Games", icon: "folder", open: () => openFolder(ROOT), props: () => showFolderProps(ROOT) },
     { id: "bin", name: "Recycle Bin", icon: binFull ? "recyclefull" : "recycle", open: () => openFolder({ type: "bin" }), bin: true },
-    { id: "rustdos", name: "Rust-DOS Games List", icon: "rustdos", open: () => launch("rustdos") },
     ...store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({
       id: "g:" + g.id, name: g.t, icon: gameIcon(g), open: () => openGame(g), game: g,
     })),
@@ -1761,14 +1760,7 @@ function buildTaskbar() {
     b.onclick = fn;
     q.appendChild(b);
   }
-  $("#tray").insertAdjacentHTML("afterbegin", img("rustdos", 16, 'id="trayrd" title="Rust-DOS"') + img("volume", 16, 'title="Volume"'));
-  $("#trayrd").onmousedown = (e) => {
-    e.stopPropagation();
-    const r = e.target.getBoundingClientRect();
-    const m = openMenu([{ label: "&Play Log", bold: true, action: () => checkNotices().then(showPlayLog) }, { label: "Windows &Update...", action: showUpdate },
-      { sep: true }, { label: "Rust-DOS &Games List", action: () => launch("rustdos") }], r.left, r.top);
-    m.style.top = (r.top - m.offsetHeight - 2) + "px";
-  };
+  $("#tray").insertAdjacentHTML("afterbegin", img("volume", 16, 'id="trayvol" title="Volume"'));
 }
 function tick() {
   const now = DEMO ? new Date(1998, 5, 25, 12, 0) : new Date();   // fixed in demos so screenshots compare
@@ -2136,7 +2128,7 @@ function balloon({ title, text, icon = "info", onClick }) {
   const b = el("div", "", `<div class="bt">${img(icon, 16)}<b>${esc(title)}</b><button class="bx" title="Close">r</button></div><div class="bb">${esc(text)}</div>`);
   b.id = "balloon";
   document.body.appendChild(b);
-  const tray = $("#trayrd").getBoundingClientRect();
+  const tray = $("#trayvol").getBoundingClientRect();   // balloons point at the tray
   b.style.right = Math.max(4, innerWidth - tray.right - 14) + "px";
   const close = () => { b.remove(); clearTimeout(t); };
   const t = setTimeout(close, 15000);
@@ -2243,7 +2235,7 @@ function demo() {
     renderDesktop();
   }
   if (d === "balloon") balloon({ title: "Big Red Racing (1995)", text: "Started eXo's way, not in Rust-DOS: Shift held. Click to see the play log.", icon: "warn" });
-  if (d === "tip") { const t = $("#trayrd"), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); }
+  if (d === "tip") { const t = $("#trayvol"), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); }
   if (d === "report") reportProblem(GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]);
   if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
@@ -2263,6 +2255,7 @@ function demo() {
   }
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "firstrun") firstRunWizard();
+  if (d === "startover") showGamesSetup(2).then((W) => $(".reset", W.el)?.click());
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "favorites" || d === "played") {
@@ -2421,7 +2414,9 @@ async function showGamesSetup(tab = 0) {
     p.insertAdjacentHTML("beforeend",
       row("rustdos", "Rust-DOS", "The folder with rust-dos.exe in it.", info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " So is the eXo + Rust-DOS kit." : " The eXo + Rust-DOS kit isn't (exo-kit).") : "There's no rust-dos.exe there.") +
       row("launchers", "Your games", "Where the launchers of the games you add go.") +
-      row("library", "Library", "Where games install to from their CD images."));
+      row("library", "Library", "Where games install to from their CD images.") +
+      `<div class="setbtns">${btnHtml("&Start Over...", "reset")}</div>`);
+    $(".reset", p).onclick = () => startOver(W);
     for (const kind of ["rustdos", "launchers", "library"]) {
       $(".br-" + kind, p).onclick = async () => {
         const path = await browseFolder(kind === "rustdos" ? "Pick the folder Rust-DOS is in (with rust-dos.exe)." : "Pick a folder.", info[kind]);
@@ -2519,6 +2514,25 @@ async function firstRunWizard() {
   W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
   draw();
   centre(W);
+  return W;
+}
+
+// Games Setup > Start Over: this desktop forgets its setup and runs Setup again on a fresh start
+function startOver(setupW) {
+  const W = dialog("Start Over", `<div class="msg">${img("question", 32)}<div class="t">
+      This desktop forgets Rust-DOS's folder, the collections and your PC games, and starts again with Windows 98 SE Setup.
+      <br><br>Nothing on disk changes: the eXo + Rust-DOS kit, eXo's games, Rust-DOS's profiles and the games you added stay where they are.
+      <label class="wizopt" style="margin-top:12px"><input type="checkbox" class="personal"> Also forget favorites, play times, recently played, desktop shortcuts, wallpaper and the other look settings</label>
+    </div></div>`, [["&Start Over", async () => {
+      const personal = $(".personal", W.el).checked;
+      try { await api("/api/reset", { personal }); }
+      catch (e) { msgBox("Start Over", esc(e.message), "error"); return; }
+      if (DEMO) return;
+      if (personal) localStorage.clear();
+      setupW?.close();
+      location.replace("/");
+    }], ["Cancel", null, true]], { w: 420 });
+  sound("default");
   return W;
 }
 

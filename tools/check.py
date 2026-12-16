@@ -76,6 +76,7 @@ VIEWS = {
     "clouds":     ("clouds", 0.8, True),
     "clouds98":   ("clouds98", 0.8, True),
     "firstrun":   ("firstrun", 1.0, True),
+    "startover":  ("startover", 1.5, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),
     "pipes":      ("pipes", 1.5, False),

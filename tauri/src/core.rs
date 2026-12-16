@@ -257,7 +257,11 @@ pub fn read_settings() -> Map<String, Value> {
 pub fn write_settings(changes: Vec<(&str, Value)>) -> std::io::Result<()> {
     let mut s0 = read_settings();
     for (k, v) in changes {
-        s0.insert(k.to_string(), v);
+        if v.is_null() {
+            s0.remove(k); // null: forget it
+        } else {
+            s0.insert(k.to_string(), v);
+        }
     }
     let mut buf = Vec::new();
     let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
@@ -2290,6 +2294,25 @@ fn post(r: &Req) -> Resp {
                 }
             }
             Resp::json(200, json!({"on": on}))
+        }
+        "/api/reset" => {
+            // Games Setup > Start Over: forget the folders, the collections shown, the PC games and that
+            // Setup was done, so the next start runs Setup. Nothing on disk outside this app changes.
+            let mut keys = vec!["rustdos", "launchers", "library", "tracker", "hidden", "pc", "setupDone"];
+            let personal = data.get("personal").and_then(Value::as_bool).unwrap_or(false);
+            if personal {
+                keys.extend(["scale", "fullscreen", "stepAside"]);
+            }
+            if let Err(e) = write_settings(keys.into_iter().map(|k| (k, Value::Null)).collect()) {
+                return Resp::err(500, e.to_string());
+            }
+            if personal {
+                let _ = std::fs::write(&st().recent, b"[]");
+                let _ = std::fs::write(plays_file(), b"{}");
+            }
+            *st().paths.write().unwrap() = paths_from_settings();
+            reload_games();
+            Resp::json(200, json!({"ok": true}))
         }
         "/api/prefs" => {
             // System Configuration's settings kept in settings.json

@@ -1,4 +1,4 @@
-// Windows 98 SE for the eXo collections and Rust-DOS (Claude, 2026-12-15).
+// Windows 98 SE for the eXo collections, with or without Rust-DOS (Claude, 2026-12-15).
 // Icons, bitmaps, sounds and the font come from eXo's own Windows 98 SE.
 "use strict";
 
@@ -68,8 +68,8 @@ function icw(key, size = 32, shortcut = false, badge = false) {
   return `<span class="icw" style="--u:url('${u}')">${img(key, size)}${shortcut ? `<img class="ov" src="${icoUrl("shortcut", size)}" width="${size}" height="${size}" alt="">` : ""}` +
     `${badge ? `<img class="bdg${size === 16 ? " s" : ""}" src="${icoUrl("dosbox", 16)}" alt="" title="Plays in eXo's DOSBox">` : ""}</span>`;
 }
-// eXo's DOSBox mark: an installed game that won't start in Rust-DOS
-const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
+// eXo's DOSBox mark: an installed game that won't start in Rust-DOS (without Rust-DOS, none do)
+const exoBadge = (it) => KIT_OK && it.kind === "game" && it.g.r === "exo";
 
 // ------------------------------------------------------------------ games
 let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [], PLAYS = {}, FIRST_RUN = false;
@@ -83,7 +83,8 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox; KIT_OK = !!data.kitOk;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk;
+  $("#qrust")?.classList.toggle("gone", !RUSTDOS_OK);
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -218,7 +219,7 @@ function folderItems(n) {
     case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
       { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
-        desc: "Tells this desktop where your eXo collections and Rust-DOS are, and adds games from their folders." },
+        desc: "Tells this desktop where your eXo collections are (and Rust-DOS, if you use it), and adds games from their folders." },
       { kind: "applet", name: "Sounds", icon: "sounds", open: () => showSounds(),
         desc: "Changes the sounds of this desktop: when it starts and shuts down, opens folders, warns you." },
       { kind: "applet", name: "System Configuration", icon: "msconfig", open: () => showMsconfig(),
@@ -1264,7 +1265,7 @@ function startItems() {
     { sep: true },
     { label: "&Programs", icon: "programs", sub: () => [
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
-      { label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") },
+      ...(RUSTDOS_OK ? [{ label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") }] : []),
       { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
       { label: "Welcome To Windows", icon: "winlogo", action: showWelcome },
     ] },
@@ -1346,7 +1347,8 @@ function tabbed(W, names, pages) {
 function showProps(g) {
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
-  tabbed(W, ["General", "Description", ...(isExo(g) ? ["Rust-DOS"] : [])], [
+  const rt = isExo(g) && KIT_OK;
+  tabbed(W, ["General", "Description", ...(rt ? ["Rust-DOS"] : [])], [
     (p) => {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(gameIcon(g))}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
@@ -1365,7 +1367,7 @@ function showProps(g) {
         if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
       }).catch((e) => { $(".notes", p).textContent = e.message; });
     },
-    ...(isExo(g) ? [rustTab(g, W)] : []),
+    ...(rt ? [rustTab(g, W)] : []),
   ]);
   centre(W);
 }
@@ -1382,10 +1384,11 @@ function showFolderProps(n) {
 }
 function showAbout() {
   const counts = allColls().map((c) => `${esc(COLL_NAME[c])}: ${ALL.filter((g) => g.c === c && g.i).length.toLocaleString()} of ${ALL.filter((g) => g.c === c).length.toLocaleString()} installed`).join("<br>");
-  dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for Rust-DOS on this PC<br><br>${counts}<br><br>Double-click a game to play it in Rust-DOS.</div></div>`,
+  dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for your old games<br><br>${counts}<br><br>Double-click a game to play it in Rust-DOS.</div></div>`,
     [["OK", null, true]], { w: 420 });
 }
 async function showUpdate() {
+  if (!RUSTDOS_OK) return msgBox("Windows Update", "Windows Update keeps Rust-DOS up to date, and Rust-DOS isn't set up on this computer.<br><br>To play eXo's games in Rust-DOS, show where it is in Control Panel > Games Setup > Folders.", "info");
   let n = NOTICES;
   try { n = await api("/api/notices"); } catch {}
   const up = n.latest && n.installed && newer(n.latest, n.installed);
@@ -1399,7 +1402,7 @@ function showRun() {
     [["OK", (W) => {
       const raw = $(".q", W.body).value.trim(), q = raw.toLowerCase();
       if (!q) return false;
-      if (["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
+      if (RUSTDOS_OK && ["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
       if (q === "explorer") { openFolder(ROOT, { explore: true }); return; }
       if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
       if (q === "msconfig" || q === "msconfig.exe") { showMsconfig(); return; }
@@ -1422,7 +1425,7 @@ function showShutdown() {
       <label><input type="radio" name="sd" value="standby"> <span>S<u>t</u>and by</span></label>
       <label><input type="radio" name="sd" value="off" checked> <span><u>S</u>hut down</span></label>
       <label><input type="radio" name="sd" value="restart"> <span><u>R</u>estart</span></label>
-      <label><input type="radio" name="sd" value="dos"> <span>Restart in <u>M</u>S-DOS mode</span></label></div></div></div>`,
+      <label><input type="radio" name="sd" value="dos" ${RUSTDOS_OK ? "" : "disabled"}> <span>Restart in <u>M</u>S-DOS mode</span></label></div></div></div>`,
     [["OK", (W) => {
       const v = $("input[name=sd]:checked", W.body).value;
       if (v === "standby") api("/api/minimize", {}).catch(() => {});
@@ -1902,7 +1905,8 @@ function buildTaskbar() {
   const quick = [["showdesk", "Show Desktop", () => { for (const w of WINS) if (!w.dialog && !w.el.classList.contains("min")) w.minimize(); }],
     ["folder", "My Games", () => openFolder(ROOT)], ["rustdos", "Rust-DOS Games List", () => launch("rustdos")]];
   for (const [icon, title, fn] of quick) {
-    const b = el("div", "qbtn", img(icon, 16));
+    const b = el("div", "qbtn" + (icon === "rustdos" ? " gone" : ""), img(icon, 16));
+    if (icon === "rustdos") b.id = "qrust";
     b.title = title;
     b.onmousedown = (e) => e.stopPropagation();
     b.onclick = fn;
@@ -1922,7 +1926,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false, KIT_OK = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false, KIT_OK = false, RUSTDOS_OK = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -2030,6 +2034,7 @@ function showMsconfig() {
           <label style="display:block"><input type="checkbox" class="aside" ${aside ? "checked" : ""}> <span><u>M</u>inimize this desktop</span></label>
           <div style="margin:6px 0 0 22px">It comes back when the game closes. This also goes for eXo's setup and for files opened with Windows (manuals, extras).
             Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>
+        ${KIT_OK ? "" : `<div class="hint" style="margin-top:8px">The two below are for Rust-DOS. To use it, show where it is in Control Panel > Games Setup > Folders.</div>`}
         <fieldset style="margin-top:8px"><legend>When a game ends</legend>
           <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""} ${KIT_OK ? "" : "disabled"}> <span><u>C</u>lose Rust-DOS</span></label>
           <div style="margin:6px 0 0 22px">Without it, Rust-DOS stays open at the DOS prompt. This goes for Rust-DOS games
@@ -2530,7 +2535,7 @@ async function showGamesSetup(tab = 0) {
   const redraw = (newInfo) => { if (newInfo) info = newInfo; if (cur) { cur.p.innerHTML = ""; cur.fn(cur.p); } afterSetupChange(); };
   const page = (fn) => (p) => { cur = { p, fn }; fn(p); };
   const collections = (p) => {
-    p.insertAdjacentHTML("beforeend", `<div>The eXo collections on this computer. Games Setup tells the eXo + Rust-DOS kit where they are too.</div>`);
+    p.insertAdjacentHTML("beforeend", `<div>The eXo collections on this computer.${info.kitOk ? " Games Setup tells the eXo + Rust-DOS kit where they are too." : ""}</div>`);
     const list = pickList(p, info.collections.filter((c) => c.root).map((c) => ({ icon: COLL_ICON[c.key], name: c.name,
       sub: `${c.root} (${!c.found ? "not found" : c.hidden ? "hidden" : `${fmtN(c.games)} games, ${fmtN(c.installed)} installed`})` })),
       (i) => { const c = info.collections.filter((c) => c.root)[i]; $(".hide span", p).innerHTML = c.hidden ? "<u>S</u>how" : "<u>H</u>ide"; $(".hide", p).disabled = false; });
@@ -2580,11 +2585,17 @@ async function showGamesSetup(tab = 0) {
     const row = (kind, legend, text, ok) => `<fieldset class="sunkenset"><legend>${legend}</legend><div>${text}</div>
       <div class="setpath"><input class="field" readonly value="${esc(info[kind])}">${btnHtml("B&rowse...", "br-" + kind)}</div>${ok === undefined ? "" : `<div class="sub">${ok}</div>`}</fieldset>`;
     p.insertAdjacentHTML("beforeend",
-      row("rustdos", "Rust-DOS", "The folder with rust-dos.exe in it.", info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " So is the eXo + Rust-DOS kit." : " The eXo + Rust-DOS kit isn't (exo-kit).") : "There's no rust-dos.exe there.") +
+      row("rustdos", "Rust-DOS (if you use it)", "The folder with rust-dos.exe in it.",
+        !info.rustdos ? "Not set: eXo's games start eXo's way." : info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " So is the eXo + Rust-DOS kit." : " The eXo + Rust-DOS kit isn't (exo-kit).") : "There's no rust-dos.exe there.") +
       row("launchers", "Your games", "Where the launchers of the games you add go.") +
       row("library", "Library", "Where games install to from their CD images.") +
       `<div class="setbtns">${btnHtml("&Start Over...", "reset")}</div>`);
     $(".reset", p).onclick = () => startOver(W);
+    if (info.rustdos) {     // no Rust-DOS from now on: eXo's way
+      const b = el("span", "", btnHtml("&None", "none-rustdos"));
+      $(".br-rustdos", p).after(b.firstChild);
+      $(".none-rustdos", p).onclick = async () => { const r = await setupCall("/api/folder", { kind: "rustdos", path: "" }); if (r) redraw(r); };
+    }
     for (const kind of ["rustdos", "launchers", "library"]) {
       $(".br-" + kind, p).onclick = async () => {
         const path = await browseFolder(kind === "rustdos" ? "Pick the folder Rust-DOS is in (with rust-dos.exe)." : "Pick a folder.", info[kind]);
@@ -2606,7 +2617,7 @@ const SETUP_COLLS = [["w9x", "eXoWin9x"], ["dos", "eXoDOS"], ["w3x", "eXoWin3x"]
 async function firstRunWizard() {
   const info = await api("/api/setupinfo").catch(() => null);
   if (!info) return;
-  const st = { rustdos: info.rustdosOk ? info.rustdos : "", kitOk: info.kitOk,
+  const st = { rustdos: info.rustdosOk ? info.rustdos : "", useRd: !!info.rustdosOk, kitOk: info.kitOk,
     colls: Object.fromEntries(SETUP_COLLS.map(([k]) => { const c = info.collections.find((x) => x.key === k); return [k, { root: c?.found ? c.root : "", on: !!c?.found, games: c?.games || 0 }]; })) };
   let step = 0;
   const W = createWindow({ title: "Windows 98 SE Setup", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
@@ -2619,15 +2630,21 @@ async function firstRunWizard() {
     $("span", next).innerHTML = step === 3 ? "Finish" : "<u>N</u>ext &gt;";
     if (step === 0) {
       pg.innerHTML = `<p><b>Welcome to Windows 98 SE Setup.</b></p>
-        <p>This desktop plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x) in Rust-DOS, and games you add yourself.</p>
-        <p>Setup asks where Rust-DOS is, and where your eXo collections are.</p><p style="margin-top:22px">Click Next to continue.</p>`;
+        <p>This desktop plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x), and games you add yourself.</p>
+        <p>eXo's games start the way eXo starts them. If you have Rust-DOS, they can play in Rust-DOS instead.</p>
+        <p>Setup asks about Rust-DOS, and where your eXo collections are.</p><p style="margin-top:22px">Click Next to continue.</p>`;
     } else if (step === 1) {
-      pg.innerHTML = `<p>Where is Rust-DOS? Pick the folder with rust-dos.exe in it.</p>
-        <p style="margin-top:16px"><u>F</u>older:</p><div class="setpath"><input class="field rd" value="${esc(st.rustdos)}">${btnHtml("B&rowse...", "br")}</div>
-        <p style="margin-top:16px">The eXo + Rust-DOS kit, which starts eXo's games in Rust-DOS, lives in its exo-kit folder. If it has none, Setup puts in the one that comes with this desktop.</p>`;
+      pg.innerHTML = `<p>How do you want to play eXo's games?</p>
+        <label class="wizopt"><input type="radio" name="rdm" value="exo" ${st.useRd ? "" : "checked"}><span>e<u>X</u>o's way, as eXo's own launcher starts them (in DOSBox)</span></label>
+        <label class="wizopt"><input type="radio" name="rdm" value="rd" ${st.useRd ? "checked" : ""}><span>In <u>R</u>ust-DOS, where it can. Pick the folder with rust-dos.exe in it:</span></label>
+        <div class="setpath" style="margin-left:22px"><input class="field rd" value="${esc(st.rustdos)}">${btnHtml("B&rowse...", "br")}</div>
+        <p style="margin:12px 0 0 22px">The eXo + Rust-DOS kit, which starts eXo's games in Rust-DOS, lives in its exo-kit folder. If it has none, Setup puts in the one that comes with this desktop.</p>
+        <p style="margin-top:12px">You can change this later in Control Panel > Games Setup.</p>`;
+      const sync = () => { $(".rd", pg).disabled = $(".br", pg).disabled = !st.useRd; };
+      $$("input[name=rdm]", pg).forEach((r) => { r.onchange = () => { st.useRd = r.value === "rd"; sync(); if (st.useRd) $(".rd", pg).focus(); }; });
       $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the folder Rust-DOS is in (with rust-dos.exe).", st.rustdos); if (p) { st.rustdos = p; $(".rd", pg).value = p; } };
       $(".rd", pg).oninput = (e) => { st.rustdos = e.target.value; };
-      setTimeout(() => $(".rd", pg).focus(), 0);
+      sync();
     } else if (step === 2) {
       pg.innerHTML = `<p>Which eXo collections do you have? Tick each one and pick its folder: the one with the eXo folder in it.</p>` +
         SETUP_COLLS.map(([k, n]) => `<fieldset class="sunkenset"><legend><label><input type="checkbox" class="on-${k}" ${st.colls[k].on ? "checked" : ""}> ${n}</label></legend>
@@ -2647,15 +2664,19 @@ async function firstRunWizard() {
       }
     } else {
       const on = SETUP_COLLS.filter(([k]) => st.colls[k].on);
-      pg.innerHTML = `<p>Setup is ready.</p><div class="kv"><div>Rust-DOS:</div><div>${esc(st.rustdos)}</div>
+      pg.innerHTML = `<p>Setup is ready.</p><div class="kv"><div>Rust-DOS:</div><div>${st.useRd ? esc(st.rustdos) : "(none: eXo's way)"}</div>
         ${on.map(([k, n]) => `<div>${n}:</div><div>${esc(st.colls[k].root)}${st.colls[k].games ? ` (${fmtN(st.colls[k].games)} games)` : ""}</div>`).join("")}</div>
-        <p style="margin-top:14px">${on.length ? "Click Finish to switch the collections' games to Rust-DOS (the kit's games lists decide which ones). It takes a moment, and goes on after Setup closes."
+        <p style="margin-top:14px">${on.length && !st.useRd ? "Click Finish. The collections' games start the way eXo starts them."
+          : on.length ? "Click Finish to switch the collections' games to Rust-DOS (the kit's games lists decide which ones). It takes a moment, and goes on after Setup closes."
           : "No collections: you can add your own games in Control Panel > Games Setup. Click Finish."}</p>`;
     }
   };
   back.onclick = () => { step--; draw(); };
   next.onclick = async () => {
-    if (step === 1) {
+    if (step === 1 && !st.useRd) {
+      if (info.rustdos) { const r = await setupCall("/api/folder", { kind: "rustdos", path: "" }); if (!r) return; }
+      st.kitOk = false;
+    } else if (step === 1) {
       if (!st.rustdos.trim()) return msgBox("Windows 98 SE Setup", "Type Rust-DOS's folder, or click Browse.", "warn");
       const r = await setupCall("/api/folder", { kind: "rustdos", path: st.rustdos.trim() });
       if (!r) return;
@@ -2689,7 +2710,7 @@ async function firstRunWizard() {
 // Welcome to Windows 98: Windows 98's own Welcome screen, with its pictures, telling what this desktop does
 const WELCOME_TOPICS = [
   { name: "Set Up Your Games", pic: "regwiz", color: "#e8401c",
-    text: "Tell this desktop where Rust-DOS and your eXo collections are, and add games of your own: CD images, games installed already, and games that run on this PC's Windows.<br><br>Click here to open Games Setup.",
+    text: "Tell this desktop where your eXo collections are (and Rust-DOS, if you use it), and add games of your own: CD images, games installed already, and games that run on this PC's Windows.<br><br>Click here to open Games Setup.",
     action: () => showGamesSetup() },
   { name: "Find Your Games", pic: "icw", color: "#30a030",
     text: "Your games are in My Games, a folder for each collection. Installed games are shown; to see the rest, click Show Uninstalled Games on the View menu. Playing one that isn't installed installs it first.<br><br>Click here to open My Games.",
@@ -2697,22 +2718,27 @@ const WELCOME_TOPICS = [
   { name: "Discover This Desktop", pic: "tour", color: "#2050c0",
     text: "Right-click a game for its Properties, to add it to Favorites, or to put a shortcut on the desktop. Played Games keeps your play times. Explore shows the Folders tree, Display Properties has the wallpapers, screen savers and the CRT look, and F11 makes it full screen.<br><br>Click here to explore My Games.",
     action: () => openFolder(ROOT, { explore: true }) },
-  { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000",
+  { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000", noRd: true,
+    text: "Right-click an eXo game for Uninstall or Configure: eXo's setup menu, with the game's settings. With Rust-DOS you could also try it there: show where Rust-DOS is in Games Setup, on the Folders tab.<br><br>Click here to open Games Setup.",
+    noRdAction: () => showGamesSetup(2) },
+  { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000", rd: true,
     text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Rust-DOS tab with its settings.<br><br>Click here to see the play log.",
     action: () => showPlayLog() },
 ];
-const WELCOME_TEXT = "Windows 98 SE plays your old games: the eXo collections in Rust-DOS, and games of your own. Point to a topic on the left to find out more, or click it to start.";
+const welcomeText = () => `Windows 98 SE plays your old games: your eXo collections${RUSTDOS_OK ? ", in Rust-DOS where they can," : ""} and games of your own. Point to a topic on the left to find out more, or click it to start.`;
+const welcomeTopics = () => WELCOME_TOPICS.filter((t) => RUSTDOS_OK ? !t.noRd : !t.rd).map((t) => t.noRdAction ? { ...t, action: t.noRdAction } : t);
 function showWelcome() {
   const old = [...WINS].find((w) => w.welcome);
   if (old) { old.activate(); return old; }
   const W = createWindow({ title: "Welcome to Windows 98", icon: "winlogo", w: 620, h: 420, dialog: true, resizable: false });
   W.welcome = true;
   const wp = (k) => `${W98}welcome/${k}.png`;
+  const TOPICS = welcomeTopics();
   W.body.innerHTML = `<div class="welcome">
     <div class="wltop"><span class="wlto">Welcome to</span><img src="${wp("win")}" alt="Windows 98"></div>
     <div class="wlmain">
       <div class="wlside"><div class="wlhead">CONTENTS</div>
-        ${WELCOME_TOPICS.map((t, i) => `<div class="wlitem" data-i="${i}" tabindex="0"><span class="wlsq" style="background:${t.color}"></span>${esc(t.name)}</div>`).join("")}
+        ${TOPICS.map((t, i) => `<div class="wlitem" data-i="${i}" tabindex="0"><span class="wlsq" style="background:${t.color}"></span>${esc(t.name)}</div>`).join("")}
         <img class="wlflag" src="${wp("logo")}" alt=""></div>
       <div class="wlpane"><img class="wlpic" alt=""><div class="wltitle"></div><div class="wltext"></div></div>
     </div>
@@ -2722,11 +2748,11 @@ function showWelcome() {
   const show = (t) => {
     pic.src = wp(t ? t.pic : "default");
     title.textContent = t ? t.name : "Welcome";
-    text.innerHTML = t ? t.text : WELCOME_TEXT;
-    $$(".wlitem", W.body).forEach((x) => x.classList.toggle("hi", !!t && WELCOME_TOPICS[x.dataset.i] === t));
+    text.innerHTML = t ? t.text : welcomeText();
+    $$(".wlitem", W.body).forEach((x) => x.classList.toggle("hi", !!t && TOPICS[x.dataset.i] === t));
   };
   $$(".wlitem", W.body).forEach((x) => {
-    const t = WELCOME_TOPICS[x.dataset.i];
+    const t = TOPICS[x.dataset.i];
     x.onmouseenter = x.onfocus = () => show(t);
     x.onclick = () => t.action();
     x.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.action(); } };
@@ -2744,9 +2770,9 @@ function showWelcome() {
 // Games Setup > Start Over: this desktop forgets its setup and runs Setup again on a fresh start
 function startOver(setupW) {
   const W = dialog("Start Over", `<div class="msg">${img("question", 32)}<div class="t">
-      This desktop forgets Rust-DOS's folder, the collections and your PC games, and starts again with Windows 98 SE Setup.
-      <br><br>The collection folders are also emptied in the eXo + Rust-DOS kit, so any desktop using this Rust-DOS has to add them again.
-      eXo's games, Rust-DOS's profiles and the games you added stay where they are.
+      This desktop forgets the collections, Rust-DOS's folder and your PC games, and starts again with Windows 98 SE Setup.
+      ${KIT_OK ? "<br><br>The collection folders are also emptied in the eXo + Rust-DOS kit, so any desktop using this Rust-DOS has to add them again." : ""}
+      eXo's games${KIT_OK ? ", Rust-DOS's profiles" : ""} and the games you added stay where they are.
       <label class="wizopt" style="margin-top:12px"><input type="checkbox" class="personal"> Also forget favorites, play times, recently played, desktop shortcuts, wallpaper and the other look settings</label>
     </div></div>`, [["&Start Over", async () => {
       const personal = $(".personal", W.el).checked;
@@ -2836,8 +2862,8 @@ function addGameWizard(prefill = {}, done) {
     } else if (step === 1) {
       const s = st.scan;
       pg.innerHTML = `<div class="kv"><div><u>N</u>ame:</div><input class="field nm" value="${esc(st.name)}"><div><u>Y</u>ear:</div><input class="field yr" value="${esc(st.year)}" style="width:60px"></div>
-        <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length ? "" : "disabled"}>Install it from its CD images${s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
-        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It's installed already: play it in Rust-DOS</label>
+        <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length && RUSTDOS_OK ? "" : "disabled"}>Install it in Rust-DOS from its CD images${!RUSTDOS_OK ? " (needs Rust-DOS)" : s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
+        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length && RUSTDOS_OK ? "" : "disabled"}>It's installed already: play it in Rust-DOS${RUSTDOS_OK ? "" : " (needs Rust-DOS)"}</label>
         <label class="wizopt"><input type="radio" name="m" value="native" ${st.mode === "native" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It runs on this PC's Windows (not in Rust-DOS)</label>
         <div style="margin-top:8px">The game's program:</div>
         <select class="field prog" size="4">${s.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}  (${x.kind === "win" ? "Windows" : "MS-DOS"})</option>`).join("")}</select>`;
@@ -2863,7 +2889,7 @@ function addGameWizard(prefill = {}, done) {
       if (!st.dir.trim()) return msgBox("Add Game", "Type the game's folder, or click Browse.", "warn");
       const s = await setupCall("/api/scan", { path: st.dir.trim() });
       if (!s) return;
-      if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year, mode: s.mode, program: s.programs[0]?.rel || "" });
+      if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year, mode: RUSTDOS_OK ? s.mode : "native", program: s.programs[0]?.rel || "" });
       st.scan = s;
       if (!s.discs.length && !s.programs.length) return msgBox("Add Game", "There are no CD images or programs in that folder.", "warn");
     } else if (step === 1) {

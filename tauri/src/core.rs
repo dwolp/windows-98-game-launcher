@@ -30,6 +30,9 @@ pub struct Paths {
 
 impl Paths {
     fn kit(&self) -> PathBuf {
+        if self.rustdos.as_os_str().is_empty() {
+            return PathBuf::from("<no Rust-DOS>"); // a name no file can have
+        }
         self.rustdos.join("exo-kit")
     }
     fn rustdos_list(&self) -> PathBuf {
@@ -306,6 +309,69 @@ fn kit_ini() -> HashMap<String, String> {
     out
 }
 
+fn kit_ok() -> bool {
+    kit().join("kit.ps1").is_file()
+}
+
+/// The collections' eXo folders (D:\eXoDOS\eXo), by key. With Rust-DOS and its kit they're kept in
+/// the kit's kit.ini (its bats and other desktops use them too); without, in settings.json.
+fn coll_paths() -> HashMap<&'static str, String> {
+    let mut out = HashMap::new();
+    if kit_ok() {
+        let ini = kit_ini();
+        for key in KEYS {
+            if let Some(v) = ini.get(kit_key(key)).filter(|v| !v.is_empty()) {
+                out.insert(key, v.clone());
+            }
+        }
+    } else if let Some(m) = read_settings().get("collections").and_then(Value::as_object) {
+        for key in KEYS {
+            if let Some(v) = m.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                out.insert(key, v.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// settings.json keeps a copy of the collections, so they stay when Rust-DOS's folder is cleared.
+fn save_coll_paths(m: &HashMap<&'static str, String>) -> std::io::Result<()> {
+    let obj: Map<String, Value> = m.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    write_settings(vec![("collections", Value::Object(obj))])
+}
+
+/// Rust-DOS's folder was just set: the kit gets the collections it doesn't have (and puts its hooks
+/// in), and settings.json gets the ones only the kit had.
+fn sync_kit_collections() {
+    if !kit_ok() {
+        return;
+    }
+    let ini = kit_ini();
+    let mut mine: HashMap<&'static str, String> = HashMap::new();
+    if let Some(m) = read_settings().get("collections").and_then(Value::as_object) {
+        for key in KEYS {
+            if let Some(v) = m.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                mine.insert(key, v.to_string());
+            }
+        }
+    }
+    for key in KEYS {
+        match ini.get(kit_key(key)).filter(|v| !v.is_empty()) {
+            Some(v) => {
+                mine.insert(key, v.clone());
+            }
+            None => {
+                if let Some(v) = mine.get(key) {
+                    if edit_kit_ini(kit_key(key), v).is_ok() {
+                        run_apply(key);
+                    }
+                }
+            }
+        }
+    }
+    let _ = save_coll_paths(&mine);
+}
+
 fn coll_name(key: &str, root: &Path) -> String {
     let n = name_of(root);
     if key == "w9x" && YEARS_DIR.is_match(&n) {
@@ -315,10 +381,10 @@ fn coll_name(key: &str, root: &Path) -> String {
 }
 
 fn load_collections() -> Vec<Coll> {
-    let (ini, hid) = (kit_ini(), hidden());
+    let (paths, hid) = (coll_paths(), hidden());
     let mut out = vec![];
     for key in KEYS {
-        if let Some(v) = ini.get(kit_key(key)).filter(|v| !v.is_empty()) {
+        if let Some(v) = paths.get(key) {
             if !hid.contains(key) {
                 let root = Path::new(v).parent().map(Path::to_path_buf).unwrap_or_default();
                 out.push(Coll { key: key.into(), name: coll_name(key, &root), root, platform: platform(key).into() });
@@ -1071,11 +1137,11 @@ fn count_games(xml: &Path) -> usize {
 const NEEDS_PROGRAM: &str = "The game's program isn't known yet";
 
 fn setup_info() -> Value {
-    let (ini, hid) = (kit_ini(), hidden());
+    let (paths, hid) = (coll_paths(), hidden());
     let gl = games();
     let mut cs = vec![];
     for key in KEYS {
-        let v = ini.get(kit_key(key)).cloned().unwrap_or_default();
+        let v = paths.get(key).cloned().unwrap_or_default();
         let root = if v.is_empty() { None } else { Path::new(&v).parent().map(Path::to_path_buf) };
         let xml = root.as_ref().map(|r| platform_xml(r, platform(key)));
         let gs: Vec<&Game> = gl.games.iter().filter(|g| g.c == key).collect();
@@ -1105,9 +1171,7 @@ fn setup_info() -> Value {
 fn problems() -> Vec<String> {
     let mut out = vec![];
     let rd = rustdos();
-    if rd.as_os_str().is_empty() {
-        out.push("Rust-DOS's folder isn't set. Show where it is in Games Setup > Folders.".into());
-    } else if !rd.join("rust-dos.exe").is_file() {
+    if !rd.as_os_str().is_empty() && !rd.join("rust-dos.exe").is_file() {
         out.push(format!("Rust-DOS isn't in {}.", pstr(&rd)));
     }
     let cs = colls();
@@ -1271,19 +1335,22 @@ fn set_collection(key: &str, root: &str) -> Result<(), String> {
         let n = coll_default_name(key);
         return Err(format!("No {} collection in '{root}'.", &n[..n.len() - 6]));
     }
-    // The collections are kept in the kit's kit.ini, in Rust-DOS's folder: that comes first
-    if !rustdos().join("rust-dos.exe").is_file() {
-        return Err("First show where Rust-DOS is, on the Folders tab. The eXo + Rust-DOS kit in its folder keeps the collections.".into());
-    }
+    let exo = pstr(&Path::new(root).join("eXo"));
+    let mut m = coll_paths();
+    m.insert(KEYS.iter().find(|k| **k == key).copied().unwrap_or("dos"), exo.clone());
+    save_coll_paths(&m).map_err(|e| e.to_string())?;
+    // With Rust-DOS, its eXo + Rust-DOS kit (kit.ini) keeps the collections too, and hooks their games
     ensure_kit();
-    if !kit().join("kit.ps1").is_file() {
-        return Err(format!("There's no eXo + Rust-DOS kit in {} (exo-kit), and it couldn't be put there.", pstr(&rustdos())));
+    let kit = kit_ok();
+    if kit {
+        edit_kit_ini(kit_key(key), &exo).map_err(|e| e.to_string())?;
     }
-    edit_kit_ini(kit_key(key), &pstr(&Path::new(root).join("eXo"))).map_err(|e| e.to_string())?;
     let left: Vec<String> = hidden().into_iter().filter(|k| k != key).collect();
     write_settings(vec![("hidden", json!(left))]).map_err(|e| e.to_string())?;
     reload_games();
-    run_apply(key); // the kit's hooks in the collection's games (file edits only)
+    if kit {
+        run_apply(key); // the kit's hooks in the collection's games (file edits only)
+    }
     Ok(())
 }
 
@@ -1302,6 +1369,16 @@ fn hide_collection(key: &str, hide: bool) -> Result<(), String> {
 }
 
 fn set_folder(kind: &str, path: &str) -> Result<(), String> {
+    if kind == "rustdos" && path.trim().is_empty() {
+        // keep the kit's collections in settings.json first, then forget Rust-DOS
+        if kit_ok() {
+            save_coll_paths(&coll_paths()).map_err(|e| e.to_string())?;
+        }
+        write_settings(vec![("rustdos", Value::Null)]).map_err(|e| e.to_string())?;
+        *st().paths.write().unwrap() = paths_from_settings();
+        reload_games();
+        return Ok(());
+    }
     let p = PathBuf::from(pjoin(path, ""));
     if kind == "rustdos" && !p.join("rust-dos.exe").is_file() {
         return Err(format!("There's no rust-dos.exe in '{}'.", pstr(&p)));
@@ -1316,6 +1393,7 @@ fn set_folder(kind: &str, path: &str) -> Result<(), String> {
     *st().paths.write().unwrap() = paths_from_settings();
     if kind == "rustdos" {
         ensure_kit();
+        sync_kit_collections();
     }
     reload_games();
     Ok(())
@@ -1839,7 +1917,7 @@ fn get(r: &Req) -> Resp {
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
                                           "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "exodosDosbox": exodos_in_dosbox(), "plays": read_plays(),
-                                          "kitOk": kit().join("kit.ps1").is_file(), "applying": st().apply.lock().unwrap().0,
+                                          "kitOk": kit_ok(), "rustdosOk": rustdos().join("rust-dos.exe").is_file(), "applying": st().apply.lock().unwrap().0,
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
@@ -2057,7 +2135,7 @@ fn post(r: &Req) -> Resp {
                     }
                 }
             }
-            let mut keys = vec!["rustdos", "launchers", "library", "tracker", "hidden", "pc", "setupDone"];
+            let mut keys = vec!["rustdos", "launchers", "library", "tracker", "hidden", "pc", "setupDone", "collections"];
             let personal = data.get("personal").and_then(Value::as_bool).unwrap_or(false);
             if personal {
                 keys.extend(["scale", "fullscreen", "stepAside"]);

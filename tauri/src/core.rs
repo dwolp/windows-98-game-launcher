@@ -1258,6 +1258,14 @@ fn set_collection(key: &str, root: &str) -> Result<(), String> {
         let n = coll_default_name(key);
         return Err(format!("No {} collection in '{root}'.", &n[..n.len() - 6]));
     }
+    // The collections are kept in the kit's kit.ini, in Rust-DOS's folder: that comes first
+    if !rustdos().join("rust-dos.exe").is_file() {
+        return Err("First show where Rust-DOS is, on the Folders tab. The eXo + Rust-DOS kit in its folder keeps the collections.".into());
+    }
+    ensure_kit();
+    if !kit().join("kit.ps1").is_file() {
+        return Err(format!("There's no eXo + Rust-DOS kit in {} (exo-kit), and it couldn't be put there.", pstr(&rustdos())));
+    }
     edit_kit_ini(kit_key(key), &pstr(&Path::new(root).join("eXo"))).map_err(|e| e.to_string())?;
     let left: Vec<String> = hidden().into_iter().filter(|k| k != key).collect();
     write_settings(vec![("hidden", json!(left))]).map_err(|e| e.to_string())?;

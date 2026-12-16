@@ -20,7 +20,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "web" / "win98"
-VHD = Path(r"E:\rust-dos\rust-dos\os\exo-w98.vhd")
+# eXo's own Windows 98 (read only; the kit's copy of it, os\exo-w98.vhd, is gone since 2026-12-16)
+VHD = Path(r"E:\eXoWin9x\95-97\eXo\emulators\dosbox\x98\parent\W98-C.vhd")
 SEVENZIP = Path(r"C:\Program Files\7-Zip\7z.exe")
 
 SOUNDS = ["The Microsoft Sound.wav", "LOGOFF.WAV", "DING.WAV", "CHORD.WAV", "CHIMES.WAV",
@@ -212,6 +213,29 @@ def write_bitmaps(res, prefix, dest):
 
 
 # --------------------------------------------- BMP -> PNG (magenta clear)
+
+# Welcome to Windows 98: its pictures (.WBM) are BMPs whose first 64 bytes are XORed with a
+# 4-byte key, the same in every file; the key comes from what a BMP's first bytes must be.
+WELCOME = ["WIN", "LOGO", "MS", "DEFAULT", "TOUR", "TUNEUP", "REGWIZ", "ICW"]
+
+
+def wbm_to_bmp(b):
+    plain = b"BM" + struct.pack("<I", len(b))
+    key = bytes(b[i] ^ plain[i] for i in range(4))
+    return bytes(c ^ key[i % 4] if i < 64 else c for i, c in enumerate(b))
+
+
+def write_welcome(files):
+    """The Welcome screen's pictures (bright green is see-through)."""
+    dest = OUT / "welcome"
+    dest.mkdir(exist_ok=True)
+    n = 0
+    for name in WELCOME:
+        if f"{name}.WBM" in files:
+            bmp_to_png(wbm_to_bmp(files[f"{name}.WBM"].read_bytes()), dest / f"{name.lower()}.png", key=(0, 255, 0))
+            n += 1
+    return n
+
 
 def bmp_to_png(bmp_bytes, png_path, key=(255, 0, 255)):
     """Toolbar strips mark see-through pixels with magenta; PNG keeps them clear."""
@@ -421,6 +445,7 @@ def main():
             bmp_to_png(bmp.read_bytes(), bmp.with_suffix(".png"), key)
         except (ValueError, IndexError, struct.error) as e:
             print("no png for", bmp.name, e)
+    print("Welcome pictures:", write_welcome(files))
     if "IO.SYS" in files:
         logo = boot_logo(files["IO.SYS"])
         if logo:

@@ -1266,6 +1266,7 @@ function startItems() {
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
       { label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") },
       { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
+      { label: "Welcome To Windows", icon: "winlogo", action: showWelcome },
     ] },
     { label: "F&avorites", icon: "favorites", sub: favoritesMenu },
     { label: "&Documents", icon: "documents", sub: () => {
@@ -2346,6 +2347,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     if (FIRST_RUN && !DEMO) setTimeout(() => firstRunWizard(), 800);
     else if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
+    if (!FIRST_RUN && !quiet && store.get("welcome", true)) setTimeout(showWelcome, 900);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
   }, logo ? 300 : 0);
 })();
@@ -2415,6 +2417,8 @@ function demo() {
   }
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "firstrun") firstRunWizard();
+  if (d === "welcome") showWelcome();
+  if (d === "welcomehover") { const W = showWelcome(); setTimeout(() => $$(".wlitem", W.body)[2]?.dispatchEvent(new MouseEvent("mouseenter")), 100); }
   if (d === "startover") showGamesSetup(2).then((W) => $(".reset", W.el)?.click());
   if (d === "crt") { store.set("crt", { look: "crt", glow: 20 }); applyCrt(); openFolder(MYCOMP); }
   if (d === "effects") { const W = showDisplay(); setTimeout(() => $$(".tab", W)[3]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
@@ -2671,6 +2675,7 @@ async function firstRunWizard() {
       FIRST_RUN = false;
       W.close();
       await afterSetupChange();
+      if (store.get("welcome", true)) showWelcome();
       return;
     }
     step++; draw();
@@ -2678,6 +2683,61 @@ async function firstRunWizard() {
   W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
   draw();
   centre(W);
+  return W;
+}
+
+// Welcome to Windows 98: Windows 98's own Welcome screen, with its pictures, telling what this desktop does
+const WELCOME_TOPICS = [
+  { name: "Set Up Your Games", pic: "regwiz", color: "#e8401c",
+    text: "Tell this desktop where Rust-DOS and your eXo collections are, and add games of your own: CD images, games installed already, and games that run on this PC's Windows.<br><br>Click here to open Games Setup.",
+    action: () => showGamesSetup() },
+  { name: "Find Your Games", pic: "icw", color: "#30a030",
+    text: "Your games are in My Games, a folder for each collection. Installed games are shown; to see the rest, click Show Uninstalled Games on the View menu. Playing one that isn't installed installs it first.<br><br>Click here to open My Games.",
+    action: () => openFolder(ROOT) },
+  { name: "Discover This Desktop", pic: "tour", color: "#2050c0",
+    text: "Right-click a game for its Properties, to add it to Favorites, or to put a shortcut on the desktop. Played Games keeps your play times. Explore shows the Folders tree, Display Properties has the wallpapers, screen savers and the CRT look, and F11 makes it full screen.<br><br>Click here to explore My Games.",
+    action: () => openFolder(ROOT, { explore: true }) },
+  { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000",
+    text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Rust-DOS tab with its settings.<br><br>Click here to see the play log.",
+    action: () => showPlayLog() },
+];
+const WELCOME_TEXT = "Windows 98 SE plays your old games: the eXo collections in Rust-DOS, and games of your own. Point to a topic on the left to find out more, or click it to start.";
+function showWelcome() {
+  const old = [...WINS].find((w) => w.welcome);
+  if (old) { old.activate(); return old; }
+  const W = createWindow({ title: "Welcome to Windows 98", icon: "winlogo", w: 620, h: 420, dialog: true, resizable: false });
+  W.welcome = true;
+  const wp = (k) => `${W98}welcome/${k}.png`;
+  W.body.innerHTML = `<div class="welcome">
+    <div class="wltop"><span class="wlto">Welcome to</span><img src="${wp("win")}" alt="Windows 98"></div>
+    <div class="wlmain">
+      <div class="wlside"><div class="wlhead">CONTENTS</div>
+        ${WELCOME_TOPICS.map((t, i) => `<div class="wlitem" data-i="${i}" tabindex="0"><span class="wlsq" style="background:${t.color}"></span>${esc(t.name)}</div>`).join("")}
+        <img class="wlflag" src="${wp("logo")}" alt=""></div>
+      <div class="wlpane"><img class="wlpic" alt=""><div class="wltitle"></div><div class="wltext"></div></div>
+    </div>
+    <div class="wlbottom"><label><input type="checkbox" class="wlshow" ${store.get("welcome", true) ? "checked" : ""}> <span><u>S</u>how this screen each time Windows 98 starts.</span></label>
+      <img src="${wp("ms")}" alt="Microsoft">${btnHtml("Close", "wlclose default")}</div></div>`;
+  const pic = $(".wlpic", W.body), title = $(".wltitle", W.body), text = $(".wltext", W.body);
+  const show = (t) => {
+    pic.src = wp(t ? t.pic : "default");
+    title.textContent = t ? t.name : "Welcome";
+    text.innerHTML = t ? t.text : WELCOME_TEXT;
+    $$(".wlitem", W.body).forEach((x) => x.classList.toggle("hi", !!t && WELCOME_TOPICS[x.dataset.i] === t));
+  };
+  $$(".wlitem", W.body).forEach((x) => {
+    const t = WELCOME_TOPICS[x.dataset.i];
+    x.onmouseenter = x.onfocus = () => show(t);
+    x.onclick = () => t.action();
+    x.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.action(); } };
+  });
+  $(".wlside", W.body).onmouseleave = () => show(null);
+  $(".wlshow", W.body).onchange = (e) => store.set("welcome", e.target.checked);
+  $(".wlclose", W.body).onclick = () => W.close();
+  W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
+  show(null);
+  centre(W);
+  setTimeout(() => $(".wlclose", W.body)?.focus(), 0);
   return W;
 }
 

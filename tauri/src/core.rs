@@ -92,6 +92,8 @@ pub struct St {
     flags: Mutex<HashMap<String, (bool, bool)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
+    apply_queue: Mutex<Vec<String>>,
+    files: Mutex<()>,
     watchers: AtomicUsize,
     claimed: Mutex<HashSet<u32>>,
     plays: Mutex<()>,
@@ -173,6 +175,8 @@ pub fn init(home: PathBuf, readonly: bool) {
         flags: Mutex::new(HashMap::new()),
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
+        apply_queue: Mutex::new(vec![]),
+        files: Mutex::new(()),
         watchers: AtomicUsize::new(0),
         claimed: Mutex::new(HashSet::new()),
         plays: Mutex::new(()),
@@ -247,7 +251,15 @@ pub fn read_settings() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+/// Write a file whole or not at all: a temporary file beside it, then swapped in.
+fn write_whole(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, p)
+}
+
 pub fn write_settings(changes: Vec<(&str, Value)>) -> std::io::Result<()> {
+    let _one = st().files.lock().unwrap();
     let mut s0 = read_settings();
     for (k, v) in changes {
         if v.is_null() {
@@ -260,7 +272,7 @@ pub fn write_settings(changes: Vec<(&str, Value)>) -> std::io::Result<()> {
     let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
     s0.serialize(&mut ser).map_err(std::io::Error::other)?;
-    std::fs::write(&st().settings, buf)
+    write_whole(&st().settings, &buf)
 }
 
 fn hidden() -> HashSet<String> {
@@ -616,11 +628,12 @@ fn read_recent() -> Value {
 }
 
 fn add_recent(gid: &str) {
+    let _one = st().files.lock().unwrap();
     let mut r: Vec<Value> = read_recent().as_array().cloned().unwrap_or_default();
     r.retain(|x| x.as_str() != Some(gid));
     r.insert(0, json!(gid));
     r.truncate(30);
-    let _ = std::fs::write(&st().recent, serde_json::to_vec(&r).unwrap_or_default());
+    let _ = write_whole(&st().recent, &serde_json::to_vec(&r).unwrap_or_default());
 }
 
 // ------------------------------------------- step aside while a game runs
@@ -640,11 +653,15 @@ fn step_aside_on() -> bool {
     read_settings().get("stepAside").and_then(Value::as_bool).unwrap_or(false)   // off unless System Configuration turns it on
 }
 
-/// The emulators a game started from here runs in: Rust-DOS, or eXo's DOSBox when it goes eXo's way
-const PLAY_EXES: [&str; 3] = ["rust-dos.exe", "dosbox.exe", "dosbox-x.exe"];
+/// The emulators a game started from here runs in: Rust-DOS, or when it goes eXo's way eXo's
+/// DOSBox (dosbox*.exe: DOSBox, DOSBox-X and their builds), 86Box, PCBox, ScummVM or DREAMM
+const PLAY_EXES: [&str; 5] = ["rust-dos.exe", "86box.exe", "pcbox.exe", "scummvm.exe", "dreamm.exe"];
 
 fn play_pids() -> HashSet<u32> {
-    PLAY_EXES.iter().flat_map(|e| win::pids_named(e)).collect()
+    win::pids_where(|n| {
+        let n = n.to_lowercase();
+        PLAY_EXES.contains(&n.as_str()) || (n.starts_with("dosbox") && n.ends_with(".exe"))
+    })
 }
 
 /// While a game runs: the desktop steps aside (when System Configuration says so), and
@@ -976,28 +993,47 @@ fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()
 }
 
 /// The kit's apply for that collection (what "1 Apply games list.bat" runs), hidden.
+/// Applies wait in a queue, one at a time (Setup adds several collections in a row).
 fn run_apply(c: &str) {
-    use std::os::windows::process::CommandExt;
-    st().apply.lock().unwrap().0 = true;
-    let ps1 = kit().join("kit.ps1");
-    let cmd = apply_cmd(c);
-    std::thread::spawn(move || {
-        let r = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&ps1)
-            .arg(cmd)
-            .creation_flags(0x0800_0000)
-            .output();
-        let err = match r {
-            Ok(o) if o.status.success() => String::new(),
-            Ok(o) => {
-                let e = String::from_utf8_lossy(if o.stderr.is_empty() { &o.stdout } else { &o.stderr }).trim().to_string();
-                let n = e.chars().count();
-                e.chars().skip(n.saturating_sub(600)).collect()
+    {
+        let mut q = st().apply_queue.lock().unwrap();
+        if !q.iter().any(|x| x == c) {
+            q.push(c.to_string());
+        }
+        let mut a = st().apply.lock().unwrap();
+        if a.0 {
+            return; // the one running takes it next
+        }
+        *a = (true, String::new());
+    }
+    std::thread::spawn(|| {
+        use std::os::windows::process::CommandExt;
+        let mut errs: Vec<String> = vec![];
+        loop {
+            let next = {
+                let mut q = st().apply_queue.lock().unwrap();
+                if q.is_empty() {
+                    *st().apply.lock().unwrap() = (false, errs.join("\n"));
+                    return;
+                }
+                q.remove(0)
+            };
+            let r = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(kit().join("kit.ps1"))
+                .arg(apply_cmd(&next))
+                .creation_flags(0x0800_0000)
+                .output();
+            match r {
+                Ok(o) if o.status.success() => {}
+                Ok(o) => {
+                    let e = String::from_utf8_lossy(if o.stderr.is_empty() { &o.stdout } else { &o.stderr }).trim().to_string();
+                    let n = e.chars().count();
+                    errs.push(e.chars().skip(n.saturating_sub(600)).collect());
+                }
+                Err(e) => errs.push(e.to_string()),
             }
-            Err(e) => e.to_string(),
-        };
-        *st().apply.lock().unwrap() = (false, err);
+        }
     });
 }
 
@@ -1207,6 +1243,9 @@ fn set_conf_exit(file: &Path, on: bool) -> std::io::Result<()> {
 }
 
 fn edit_kit_ini(name: &str, value: &str) -> std::io::Result<()> {
+    if !kit().join("kit.ps1").is_file() {
+        return Err(std::io::Error::other("Rust-DOS's folder isn't set yet, so there's no eXo + Rust-DOS kit to keep this in. Show where Rust-DOS is in Control Panel > Games Setup > Folders."));
+    }
     let f = kit().join("kit.ini");
     let raw = std::fs::read(&f).unwrap_or_default();
     let bom = raw.starts_with(b"\xef\xbb\xbf");
@@ -1244,9 +1283,7 @@ fn set_collection(key: &str, root: &str) -> Result<(), String> {
     let left: Vec<String> = hidden().into_iter().filter(|k| k != key).collect();
     write_settings(vec![("hidden", json!(left))]).map_err(|e| e.to_string())?;
     reload_games();
-    if !st().apply.lock().unwrap().0 {
-        run_apply(key); // the kit's hooks in the collection's games (file edits only)
-    }
+    run_apply(key); // the kit's hooks in the collection's games (file edits only)
     Ok(())
 }
 
@@ -1802,6 +1839,7 @@ fn get(r: &Req) -> Resp {
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
                                           "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "exodosDosbox": exodos_in_dosbox(), "plays": read_plays(),
+                                          "kitOk": kit().join("kit.ps1").is_file(), "applying": st().apply.lock().unwrap().0,
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
@@ -1964,9 +2002,6 @@ fn post(r: &Req) -> Resp {
         }
         "/api/runs" => {
             let Some(g) = gl.get(&id).filter(|g| !is_ours(g)) else { return Resp::err(404, "not an eXo game") };
-            if st().apply.lock().unwrap().0 {
-                return Resp::err(409, "The games list is still being applied. Try again in a moment.");
-            }
             let rust = data.get("rust").and_then(Value::as_bool).unwrap_or(true);
             let set = data.get("settings").and_then(Value::as_str);
             if let Err(e) = edit_list(g, rust, set) {
@@ -1991,9 +2026,7 @@ fn post(r: &Req) -> Resp {
             // Screen area: the page grows or shrinks as a whole
             let sc = data.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.5, 4.0);
             let sc = (sc * 1000.0).round() / 1000.0;
-            let mut s0 = read_settings();
-            s0.insert("scale".into(), json!(sc));
-            let _ = std::fs::write(&st().settings, serde_json::to_vec(&s0).unwrap_or_default());
+            let _ = write_settings(vec![("scale", json!(sc))]);
             if let Some(ui) = st().ui.get() {
                 ui(Ui::Zoom(sc));
             }
@@ -2033,7 +2066,8 @@ fn post(r: &Req) -> Resp {
                 return Resp::err(500, e.to_string());
             }
             if personal {
-                let _ = std::fs::write(&st().recent, b"[]");
+                let _one = st().files.lock().unwrap();
+                let _ = write_whole(&st().recent, b"[]");
                 let _ = std::fs::write(plays_file(), b"{}");
             }
             *st().paths.write().unwrap() = paths_from_settings();

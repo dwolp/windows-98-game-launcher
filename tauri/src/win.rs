@@ -204,7 +204,7 @@ pub fn drives() -> Vec<(String, bool, String)> {
 }
 
 /// Process ids of the running programs with this file name (rust-dos.exe).
-pub fn pids_named(exe: &str) -> std::collections::HashSet<u32> {
+pub fn pids_where(want: impl Fn(&str) -> bool) -> std::collections::HashSet<u32> {
     let mut out = std::collections::HashSet::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
@@ -216,7 +216,7 @@ pub fn pids_named(exe: &str) -> std::collections::HashSet<u32> {
         let mut ok = Process32FirstW(snap, &mut pe);
         while ok != 0 {
             let n = pe.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(260);
-            if String::from_utf16_lossy(&pe.sz_exe_file[..n]).eq_ignore_ascii_case(exe) {
+            if want(&String::from_utf16_lossy(&pe.sz_exe_file[..n])) {
                 out.insert(pe.th32_process_id);
             }
             ok = Process32NextW(snap, &mut pe);

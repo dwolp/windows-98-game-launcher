@@ -83,7 +83,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; EXODOS_DOSBOX = !!data.exodosDosbox; KIT_OK = !!data.kitOk;
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -125,14 +125,18 @@ const playedGames = () => Object.keys(PLAYS).map((id) => BY_ID[id]).filter(Boole
 
 // Screenshot checks (#demo=...) never start anything
 const DEMO = /demo=/.test(location.hash);
+const STARTED = new Map();      // id -> when it was last started, to ignore a second start right after
 async function launch(id) {
   if (DEMO) return;
+  if (Date.now() - (STARTED.get(id) || 0) < 4000) return;
+  STARTED.set(id, Date.now());
   document.body.classList.add("hourglass");
   setTimeout(() => document.body.classList.remove("hourglass"), 3000);
   try {
     const r = await api("/api/launch", { id });
     if (r.recent) { RECENT = r.recent; refreshAll("recent"); }
   } catch (e) {
+    STARTED.delete(id);
     document.body.classList.remove("hourglass");
     msgBox("Error", esc(e.message), "error");
   }
@@ -1917,7 +1921,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, EXODOS_DOSBOX = false, KIT_OK = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -2026,11 +2030,11 @@ function showMsconfig() {
           <div style="margin:6px 0 0 22px">It comes back when the game closes. This also goes for eXo's setup and for files opened with Windows (manuals, extras).
             Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>
         <fieldset style="margin-top:8px"><legend>When a game ends</legend>
-          <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""}> <span><u>C</u>lose Rust-DOS</span></label>
+          <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""} ${KIT_OK ? "" : "disabled"}> <span><u>C</u>lose Rust-DOS</span></label>
           <div style="margin:6px 0 0 22px">Without it, Rust-DOS stays open at the DOS prompt. This goes for Rust-DOS games
             (eXo's and the ones added with Games Setup) from the next time each one starts.</div></fieldset>
         <fieldset style="margin-top:8px"><legend>eXoDOS</legend>
-          <label style="display:block"><input type="checkbox" class="dosbox" ${dosbox ? "checked" : ""}> <span>Play all eXoDOS games in eXo's <u>D</u>OSBox</span></label>
+          <label style="display:block"><input type="checkbox" class="dosbox" ${dosbox ? "checked" : ""} ${KIT_OK ? "" : "disabled"}> <span>Play all eXoDOS games in eXo's <u>D</u>OSBox</span></label>
           <div style="margin:6px 0 0 22px">The way eXo starts them, not in Rust-DOS. Turn it off again to go back to Rust-DOS;
             the games' Rust-DOS profiles are kept. Holding Shift when a game starts does this for one game.</div></fieldset>`;
       $(".dosbox", p).onchange = (e) => { dosbox = e.target.checked; };
@@ -2599,7 +2603,7 @@ async function firstRunWizard() {
   const info = await api("/api/setupinfo").catch(() => null);
   if (!info) return;
   const st = { rustdos: info.rustdosOk ? info.rustdos : "", kitOk: info.kitOk,
-    colls: Object.fromEntries(SETUP_COLLS.map(([k]) => { const c = info.collections.find((x) => x.key === k); return [k, { root: c?.found ? c.root : "", on: false, games: c?.games || 0 }]; })) };
+    colls: Object.fromEntries(SETUP_COLLS.map(([k]) => { const c = info.collections.find((x) => x.key === k); return [k, { root: c?.found ? c.root : "", on: !!c?.found, games: c?.games || 0 }]; })) };
   let step = 0;
   const W = createWindow({ title: "Windows 98 SE Setup", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
   W.body.innerHTML = `<div class="wiz"><img class="wizpic" src="${W98}bitmaps/appwiz-5000.png" alt=""><div class="wizpage"></div></div>

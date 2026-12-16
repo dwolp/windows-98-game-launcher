@@ -29,6 +29,7 @@ CACHE = HERE / "games-cache.json"
 RECENT = HERE / "recent.json"
 SETTINGS = Path(os.environ.get("DESKTOP98_SETTINGS") or HERE / "settings.json")   # the check uses a copy
 PORT = int(os.environ.get("DESKTOP98_PORT", "8098"))  # another port for tests
+FULLSCREEN = "--fullscreen" in sys.argv               # a window unless asked (the .bat: fullscreen)
 READONLY = "--read-only" in sys.argv               # screenshot checks: no POST may change anything
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 
@@ -1541,7 +1542,7 @@ def main():
         srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
         # Already running: just open another window onto it.
-        open_window(url, "--window" not in sys.argv)
+        open_window(url, FULLSCREEN)
         return
     GAMES = load_games()
     BY_ID = {g["id"]: g for g in GAMES}
@@ -1555,7 +1556,7 @@ def main():
     resumed = False
     while True:
         started = time.time()
-        window_proc = open_window(url + ("?resumed=1" if resumed else ""), "--window" not in sys.argv)
+        window_proc = open_window(url + ("?resumed=1" if resumed else ""), FULLSCREEN)
         window_proc.wait()
         if restart.is_set():
             restart.clear()

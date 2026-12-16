@@ -76,6 +76,11 @@ extern "system" {
     fn ShowWindow(hwnd: Handle, cmd: i32) -> i32;
     fn SetForegroundWindow(hwnd: Handle) -> i32;
     fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+    fn EnumWindows(cb: extern "system" fn(Handle, isize) -> i32, lparam: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: Handle, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: Handle) -> i32;
+    fn GetWindow(hwnd: Handle, cmd: u32) -> Handle;
+    fn AllowSetForegroundWindow(pid: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -219,6 +224,45 @@ pub fn pids_named(exe: &str) -> std::collections::HashSet<u32> {
         CloseHandle(snap);
     }
     out
+}
+
+/// A visible top-level window of one of these processes (not an owned one, such as a dialog), if there is one.
+pub fn window_of(pids: &std::collections::HashSet<u32>) -> Handle {
+    struct Find<'a> {
+        pids: &'a std::collections::HashSet<u32>,
+        found: Handle,
+    }
+    extern "system" fn each(h: Handle, l: isize) -> i32 {
+        let f = unsafe { &mut *(l as *mut Find) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(h, &mut pid) };
+        if f.pids.contains(&pid) && unsafe { IsWindowVisible(h) } != 0 && unsafe { GetWindow(h, 4) } == 0 {
+            // GW_OWNER 4: none
+            f.found = h;
+            return 0;
+        }
+        1
+    }
+    let mut f = Find { pids, found: 0 };
+    unsafe { EnumWindows(each, &mut f as *mut Find as isize) };
+    f.found
+}
+
+/// Let the programs a launch starts take the foreground (this one has it while you click Play).
+pub fn allow_foreground() {
+    unsafe { AllowSetForegroundWindow(u32::MAX) }; // ASFW_ANY
+}
+
+/// Bring a window to the front with the keyboard focus, as bring_back does, without restoring it.
+pub fn activate(hwnd: Handle) {
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        keybd_event(0x12, 0, 0, 0);
+        keybd_event(0x12, 0, 2, 0);
+        SetForegroundWindow(hwnd);
+    }
 }
 
 pub fn minimize(hwnd: isize) {

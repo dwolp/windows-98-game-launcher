@@ -627,7 +627,9 @@ fn play_pids() -> HashSet<u32> {
 fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
     let before = play_pids();
     let h = my_window();
-    win::minimize(h);
+    if proc.is_some() {
+        win::minimize(h); // a PC game: its own window comes up as it would from Explorer
+    }
     st().watchers.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
         let mut began = None;
@@ -647,6 +649,18 @@ fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
             }
             if !mine.is_empty() {
                 began = Some(std::time::Instant::now());
+                // The game's window gets the keyboard focus (so Rust-DOS's mouse capture can take the mouse),
+                // even when it started behind the desktop or a console; then the desktop steps aside
+                let mut w = 0;
+                for _ in 0..40 {
+                    w = win::window_of(&mine);
+                    if w != 0 {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                win::activate(w);
+                win::minimize(h);
             }
             let all = mine.clone();
             while !mine.is_empty() {
@@ -2171,6 +2185,7 @@ fn post(r: &Req) -> Resp {
                 let _ = set_conf_exit(&conf, close_on_exit());
             }
             // Like a double-click in Explorer, started in the program's own folder.
+            win::allow_foreground();
             let pc = gl.get(&id).is_some_and(|g| g.c == "pc");
             let mut proc = None;
             if pc {

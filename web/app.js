@@ -1135,7 +1135,8 @@ function applyDesk() {
   $("#desktop").style.cssText = wallCss(d);
 }
 function screenAreas() {
-  const pw = Math.round(screen.width * devicePixelRatio), ph = Math.round(screen.height * devicePixelRatio);
+  // what the window has room for (the whole screen when full screen), in real pixels
+  const pw = Math.round(innerWidth * devicePixelRatio), ph = Math.round(innerHeight * devicePixelRatio);
   const out = [];
   for (const h of [480, 600, 720, 768, 864, 900, 960, 1024, 1080, 1200, 1440, 1600, 2160]) if (h < ph - 8) out.push({ scale: ph / h, w: Math.round(pw * h / ph), h });
   out.push({ scale: 1, w: pw, h: ph });

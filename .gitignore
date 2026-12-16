@@ -6,3 +6,4 @@ shots/
 webview/
 games-cache.json
 Windows 98 SE.exe
+__pycache__/

@@ -63,7 +63,9 @@ body:not(.booted) #desktop { visibility: hidden; }
 .icw .ov { position: absolute; left: 0; bottom: 0; }
 .sel > .icw::after, .sel .icw::after {
   content: ""; position: absolute; inset: 0;
-  background: repeating-conic-gradient(#000080 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+  /* Win98 drew a 2px checkerboard of the highlight; zoomed (often by odd factors) that turns into
+     a grid, so a 50% tint, which is how the checkerboard looked at its real size */
+  background: rgba(0, 0, 128, 0.5);
   -webkit-mask: var(--u) center / 100% 100% no-repeat;
 }
 

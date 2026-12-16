@@ -180,6 +180,9 @@ function sortItems(items, key, desc) {
 
 // ------------------------------------------------------------------ game folders, manuals, extras
 // A game opens as a folder too (Explore): Play, its manual, its Extras, Uninstall.
+// Our test tracker's verdict (notes\Game test tracker.md), for the games in it
+const TESTED = { ok: "Works", fix: "Works with a fix", bad: "Has issues", test: "Being tested" };
+const testedText = (g) => !g.ts ? "" : TESTED[g.ts] + (g.ta ? ` (almanac #${g.ta})` : g.ti?.length ? ` (${g.ti.map((n) => "#" + n).join(", ")})` : "");
 const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", r98: "Rust-DOS, Windows 98", rd: "Rust-DOS",
   exo: g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
 const collNode = (c) => child(ROOT, { type: "coll", c });
@@ -392,7 +395,7 @@ function renderItems(container, items, view, opts) {
     opts.onSelect?.(null);
   } else if (view === "details") {
     const t = el("table", "details");
-    const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
+    const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170], ["ts", "Tested", 170]];
     t.innerHTML = "<colgroup>" + cols.map((c) => `<col style="width:${c[2]}px">`).join("") + "</colgroup>";
     const head = el("tr");
     for (const [k, label] of cols) {
@@ -411,6 +414,7 @@ function renderItems(container, items, view, opts) {
           : it.kind === "action" ? "Shortcut" : "File Folder"}</td>`;
         if (k === "size") return `<td style="text-align:right">${it.kind === "file" ? fmtSize(it.size) : ""}</td>`;
         if (k === "r") return `<td>${g ? esc(RUNS_TEXT(g)) : ""}</td>`;
+        if (k === "ts") return `<td>${g ? esc(testedText(g)) : ""}</td>`;
         if (k === "in") return `<td>${g ? esc(COLL_NAME[g.c]) : ""}</td>`;
         return `<td>${g ? esc(g[k]) : ""}</td>`;
       };
@@ -521,6 +525,7 @@ function itemMenu(it, opts) {
     ...gameOpenItems(g),
     ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g)) }] : []),
     ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
+    { label: "Report a Pro&blem...", action: () => reportProblem(g) },
     { label: "&Quick View", disabled: true },
     { sep: true },
     { label: "Se&nd To", sub: () => [
@@ -779,7 +784,7 @@ function openFolder(node) {
     let h = `${img(nodeIcon(n))}<h1>${esc(nodeName(n))}</h1><div class="wvline"></div>`;
     if (!it && n.type === "game") {
       const g = n.g;
-      h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${g.ts ? "<br>Tested: " + esc(testedText(g)) : ""}`;
       if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
     } else if (!it) {
       if (n.type === "coll") h += `${gamesOf(n.c).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
@@ -791,7 +796,7 @@ function openFolder(node) {
       h += `<b>${esc(it.name)}</b>${esc(it.desc || "")}`;
     } else if (it.kind === "game") {
       const g = it.g;
-      h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${g.ts ? "<br>Tested: " + esc(testedText(g)) : ""}`;
       if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
       h += `<div class="desc"></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
@@ -1010,7 +1015,7 @@ function tabbed(W, names, pages) {
 function showProps(g) {
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
-  tabbed(W, ["General", "Description", ...(isExo(g) ? ["Rust-DOS"] : [])], [
+  tabbed(W, ["General", "Description", ...(isExo(g) ? ["Rust-DOS"] : []), ...(g.ts ? ["Testing"] : [])], [
     (p) => {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(COLL_ICON[g.c])}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
@@ -1019,7 +1024,7 @@ function showProps(g) {
           <div>Publisher:</div><div>${esc(g.p || "Unknown")}</div></div>
         <div class="etched" style="margin:14px 0"></div>
         <div class="kv"><div>Genre:</div><div>${esc(g.g)}</div><div>Installed:</div><div>${g.i ? "Yes" : "No (right-click > Install)"}</div>
-          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}</div>`;
+          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}${g.ts ? `<div>Tested:</div><div>${esc(testedText(g))}</div>` : ""}</div>`;
     },
     (p) => {
       p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(COLL_ICON[g.c])}</div>
@@ -1030,6 +1035,7 @@ function showProps(g) {
       }).catch((e) => { $(".notes", p).textContent = e.message; });
     },
     ...(isExo(g) ? [rustTab(g, W)] : []),
+    ...(g.ts ? [testingTab(g)] : []),
   ]);
   centre(W);
 }
@@ -1798,6 +1804,9 @@ function demo() {
   }
   if (d === "balloon") balloon({ title: "Big Red Racing (1995)", text: "Started eXo's way, not in Rust-DOS: Shift held. Click to see the play log.", icon: "warn" });
   if (d === "tip") { const t = $("#trayrd"), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); }
+  if (d === "report") reportProblem(GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]);
+  if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
+  if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "setup") showGamesSetup();
   if (d === "setupgames") showGamesSetup(1);
   if (d === "setupfolders") showGamesSetup(2);
@@ -2089,4 +2098,35 @@ async function setProgramDialog(o, done) {
   const W = dialog(`Set Program`, `<div class="dlgbody">Pick the program that starts ${esc(o.name)}:<div class="listbox sunken" style="height:150px;margin-top:6px">${r.programs.map((x, i) => `<div class="${i ? "" : "sel"}">${esc(x.rel)}</div>`).join("")}</div></div>`,
     [["OK", () => { setupCall("/api/setprogram", { file: o.file, program: r.programs[sel].rel }).then((res) => res && done?.(res)); }, true], ["Cancel"]], { w: 380 });
   $$(".listbox div", W.body).forEach((d, i) => { d.onmousedown = () => { $$(".listbox div", W.body).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = i; }; });
+}
+
+// ------------------------------------------------------------------ test results and problem reports
+function testingTab(g) {
+  return (p) => {
+    p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div><b>${esc(testedText(g))}</b></div></div>
+      <div class="etched" style="margin:12px 0"></div><div class="kv tst">Loading...</div>`;
+    api("/api/tracker?id=" + encodeURIComponent(g.id)).then(({ row }) => {
+      if (!row) return;
+      $(".tst", p).innerHTML = `<div>Status:</div><div>${esc(row.status)}</div><div>Rust-DOS:</div><div>${esc(row.version)}</div>
+        <div>Tested to:</div><div>${esc(row.tested)}</div>${row.issues.length ? `<div>Issues:</div><div>${row.issues.map((n) => "#" + n).join(", ")}</div>` : ""}
+        ${row.almanac ? `<div>Almanac:</div><div>Report #${esc(row.almanac)}</div>` : ""}
+        <div>Notes:</div><div class="field" style="height:96px;overflow:auto;white-space:normal;user-select:text;padding:2px 4px">${esc(row.notes || "(none)")}</div>`;
+    }).catch((e) => { $(".tst", p).textContent = e.message; });
+  };
+}
+
+// A GitHub issue draft in the rust-dos issue form, saved in the notes folder. Posting stays by hand.
+function reportProblem(g) {
+  const W = dialog("Report a Problem", `<div class="dlgbody"><div class="msg" style="padding:0 0 10px">${img(COLL_ICON[g.c])}<div class="t" style="padding-top:0">
+      Describe what goes wrong in <b>${esc(g.t)}</b>, and what you expected. A draft of a Rust-DOS issue is saved in your notes, with the game's profile, the Rust-DOS version and your system. Nothing is posted.</div></div>
+      <textarea class="field what" rows="6" style="width:100%;height:96px;box-sizing:border-box;resize:none" placeholder="For example: after a match the mouse cursor is gone."></textarea></div>`,
+    [["Make &Draft", () => { make(); return false; }, true], ["Cancel"]], { w: 420, icon: "help" });
+  setTimeout(() => $(".what", W.body).focus(), 0);
+  async function make() {
+    const r = await setupCall("/api/report", { id: g.id, what: $(".what", W.body).value });
+    if (!r) return;
+    W.close();
+    msgBox("Report a Problem", `The draft is saved in your notes as<br><b>${esc(r.name)}</b><br><br>Nothing has been posted. Check it, then post it on GitHub.`, "info",
+      [["&Open", () => { api("/api/opendraft", { name: r.name }).catch((e) => msgBox("Report a Problem", esc(e.message), "warn")); }], ["OK", null, true]]);
+  }
 }

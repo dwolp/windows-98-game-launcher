@@ -350,3 +350,4 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .listbox.setlist div { height: auto; }
 .tabpage fieldset { min-width: 0; }
 .setpath .field { width: 100%; box-sizing: border-box; }
+textarea.field { font: inherit; height: auto; }

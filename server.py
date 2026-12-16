@@ -52,6 +52,8 @@ _st = read_settings()
 RUSTDOS_DIR = Path(_st.get("rustdos", r"E:\rust-dos\rust-dos"))
 OWN_LAUNCHERS = Path(_st.get("launchers", r"E:\rust-dos\Launchers"))
 LIBRARY = Path(_st.get("library", r"E:\rust-dos\library"))
+TRACKER = Path(_st.get("tracker", r"E:\rust-dos\notes\Game test tracker.md"))   # our test notes
+NOTES = TRACKER.parent                                                               # issue drafts go here
 RUSTDOS_LIST = RUSTDOS_DIR.parent / "rust-dos (games list).bat"
 KIT = RUSTDOS_DIR / "exo-kit"
 
@@ -424,7 +426,7 @@ class SHELLEXECUTEINFOW(ctypes.Structure):
                 ("dwHotKey", wintypes.DWORD), ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
 
 
-def open_with_windows(path):
+def open_with_windows(path, program=None):
     """Open a file as Explorer would (a .bat in a console of its own), with the desktop
     minimized meanwhile; it comes back when that program closes, if Windows says which."""
     path = Path(path)
@@ -432,7 +434,8 @@ def open_with_windows(path):
         run_setup(path)
         return
     sei = SHELLEXECUTEINFOW(cbSize=ctypes.sizeof(SHELLEXECUTEINFOW), fMask=SEE_MASK_NOCLOSEPROCESS,
-                            lpVerb="open", lpFile=str(path), lpDirectory=str(path.parent), nShow=1)
+                            lpVerb="open", lpFile=program or str(path), lpParameters=f'"{path}"' if program else None,
+                            lpDirectory=str(path.parent), nShow=1)
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)):
         raise OSError(f"Windows has no program to open '{path.name}'.")
     hwnds = desktop_windows()
@@ -959,6 +962,168 @@ def set_program(file, rel):
     reload_games()
 
 
+# ------------------------------------------------- test results and issue drafts
+
+_tracker = {"mtime": None, "rows": {}}
+
+
+def _tkey(title, year):
+    t = re.sub(r"\s*\(\d{4}\)$", "", title.lower().strip()).replace("&", " and ")   # eXo has "Broken Sword: ... (1997)"
+    t = re.sub(r"^(.*), (the|a|an)$", r"\2 \1", t)          # "Curse of Monkey Island, The"
+    t = re.sub(r"['\u2019]", "", t)
+    return re.sub(r"[^a-z0-9]+", " ", t).strip() + "|" + (year or "")
+
+
+def tracker_rows():
+    """The game test tracker's table, by game, read again when the file changes."""
+    try:
+        mtime = TRACKER.stat().st_mtime
+    except OSError:
+        return {}
+    if _tracker["mtime"] == mtime:
+        return _tracker["rows"]
+    rows = {}
+    for line in TRACKER.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("| ") or line.startswith("| Game ") or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip()[1:-1].split("|")]
+        if len(cells) < 7:
+            continue
+        game, version, status, tested, notes, issue, almanac = cells[:7]
+        m = re.match(r"^(.*?)\s*\((\d{4})\)(.*)$", game)
+        if not m:
+            continue
+        title, year, tags = m.group(1), m.group(2), m.group(3).lower()
+        low = status.lower()
+        # the status's first word decides; a mixed one ("DOS: works ...; Windows: crashes") goes by its worst part
+        if low.startswith("works with fix"):
+            code = "fix"
+        elif re.match(r"(reported|works)\b", low):
+            code = "ok"
+        elif re.match(r"(issue|broken)\b", low):
+            code = "bad"
+        elif low.startswith("testing"):
+            code = "test"
+        else:
+            code = "bad" if re.search(r"\b(issue|broken|crash)", low) else "ok" if "works" in low else ""
+        colls = {k for k, word in (("dos", "exodos"), ("w9x", "exowin9x"), ("w3x", "exowin3x")) if word in tags}
+        alm = re.search(r"#(\d+) green", almanac)
+        rows[_tkey(title, year)] = {
+            "s": code, "status": status.replace("**", ""), "version": version, "tested": tested, "notes": notes,
+            "issues": sorted(set(re.findall(r"#(\d{3,5})", issue + " " + status)), key=int),
+            "almanac": alm.group(1) if alm else "", "colls": sorted(colls)}
+    _tracker.update(mtime=mtime, rows=rows)
+    return rows
+
+
+def tracker_for(g):
+    rows = tracker_rows()
+    row = rows.get(_tkey(g["t"], g.get("y", "")))
+    if not row and ":" in g["t"]:            # "Independence War: The Starship Simulator" as "Independence War"
+        row = rows.get(_tkey(g["t"].split(":")[0], g.get("y", "")))
+    if row and row["colls"] and g["c"] not in row["colls"]:
+        return None
+    return row
+
+
+def game_profile(g):
+    """The Rust-DOS profile a game starts with: the kit's for eXo games, the launcher's for our own."""
+    if g["c"] == "own":
+        return own_profile(g)
+    folder = Path(g["app"]).parent.name
+    games = RUSTDOS_DIR / "games"
+    if g["c"] in ("dos", "w3x"):
+        try:
+            for l in (KIT / ("dos-profiles.txt" if g["c"] == "dos" else "w3-profiles.txt")).read_text(encoding="utf-8-sig").splitlines():
+                k, _, v = l.partition("=")
+                if k.strip().lower() == folder.lower() and (games / f"{v.strip()}.conf").is_file():
+                    return games / f"{v.strip()}.conf"
+        except OSError:
+            pass
+        return None
+    slug = "exo-" + re.sub(r"[^a-z0-9]+", "-", folder.lower()).strip("-")
+    for name in ((f"{slug}-win", slug) if runs_in(g) != "r98" else (slug, f"{slug}-win")):
+        if (games / f"{name}.conf").is_file():
+            return games / f"{name}.conf"
+    return None
+
+
+_sysinfo = {}
+
+
+def system_info():
+    if not _sysinfo:
+        try:
+            out = subprocess.run([str(RUSTDOS_DIR / "rust-dos.exe"), "--version"], capture_output=True, text=True,
+                                 timeout=15, creationflags=0x08000000).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        _sysinfo["version"] = re.sub(r"^rust-dos\s+", "", out) or "?"
+        try:
+            ps = ("$o=(Get-CimInstance Win32_OperatingSystem).Caption -replace '^Microsoft ','';"
+                  "$g=(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Idd|Virtual|Basic|Remote|Parsec|Meta' } | Select-Object -First 1).Name; \"$o, $g\"")
+            _sysinfo["system"] = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                                                timeout=30, creationflags=0x08000000).stdout.strip() or "?"
+        except (OSError, subprocess.TimeoutExpired):
+            _sysinfo["system"] = "?"
+    return _sysinfo
+
+
+SOURCE = {"w9x": "eXoWin9x", "w3x": "eXoWin3x", "dos": "eXoDOS"}
+RUNS_WORDS = {"rb": "Rust-DOS's built-in Windows", "r98": "Rust-DOS, booting eXo's Windows 98 image", "rd": "Rust-DOS",
+              "exo": "eXo's DOSBox (not Rust-DOS)"}
+
+
+def report_draft(g, what):
+    """A GitHub issue draft in the rust-dos issue form, saved in the notes folder. Nothing is posted."""
+    info = system_info()
+    runs = runs_in(g) if g["c"] != "own" else "rd"
+    conf = game_profile(g)
+    title = f"{g['t']} ({g['y']})" if g.get("y") else g["t"]
+    first = (what.strip().splitlines() or [""])[0].strip().rstrip(".")
+    folder = Path(g["app"]).parent.name
+    windows = g["c"] in ("w9x", "w3x") or bool(conf and re.search(r"(?m)^\s*windows\s*=\s*builtin", conf.read_text(encoding="utf-8", errors="replace")))
+    if g["c"] == "own":
+        where = f"{title}, set up by us from its own files (launcher {Path(g['app']).name})."
+    else:
+        where = f"{title}, as installed in {SOURCE[g['c']]}" + (f" ({folder})." if folder.lower() != title.lower() else ".")
+    log = [l for l in notices()["log"] if folder.lower() in l.lower() or g["t"].lower() in l.lower()][-5:]
+    parts = [f"Title: {title}: {first or '(what goes wrong, in a few words)'}", "",
+             "### Game or program", "", where, "",
+             "### DOS or Windows", "", "Windows" if windows else "DOS", ""]
+    if windows:
+        parts += ["### For a Windows game, how did it run?", "",
+                  "In a Windows 98 image (eXo's)" if runs == "r98" else "In the built-in Windows (98 SE)", ""]
+    parts += ["### rust-dos version", "", info["version"], "", "### Your system", "", info["system"], "",
+              "### Configuration", ""]
+    if conf:
+        parts += [f"The game profile ({conf.name}):", "", "```ini", conf.read_text(encoding="utf-8", errors="replace").strip(), "```", ""]
+    else:
+        parts += ["(The game profile wasn't found: paste it here.)", ""]
+    parts += ["### What happens, and what you expected", "", what.strip() or "(What goes wrong, and what you expected to see.)", ""]
+    if log:
+        parts += ["The desktop's play log for it:", "", "```", *log, "```", ""]
+    plays = RUNS_WORDS.get(runs) or (RUNS_WORDS["rb"] if windows else "Rust-DOS")
+    parts += ["### How to reproduce it", "", f"1. Start {title} (it plays in {plays}).",
+              "2. (Where it goes wrong, and how to get there.)", ""]
+    NOTES.mkdir(parents=True, exist_ok=True)
+    base = f"Rust-DOS issue draft - {_safe_name(g['t'])}"
+    f = NOTES / f"{base}.md"
+    n = 2
+    while f.exists():
+        f = NOTES / f"{base} ({n}).md"
+        n += 1
+    f.write_text("\n".join(parts), encoding="utf-8")
+    return {"name": f.name, "path": str(f), "text": "\n".join(parts)}
+
+
+def open_draft(name):
+    f = NOTES / Path(name).name
+    if f.suffix.lower() != ".md" or not f.is_file():
+        raise FileNotFoundError(f"There's no draft named '{name}'.")
+    open_with_windows(f, program="notepad.exe")
+
+
 class SHFILEOPSTRUCTW(ctypes.Structure):
     _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
                 ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
@@ -1092,11 +1257,15 @@ class Handler(BaseHTTPRequestHandler):
                 m, x = game_flags(g)
                 slim.append({**{k: g[k] for k in ("id", "c", "t", "y", "g", "d", "p")}, "i": installed(g),
                              "m": m, "x": x, "r": runs_in(g) if g["c"] != "own" else "rd",
-                             "me": os.path.splitext(g.get("man", ""))[1].lower() if m else ""})
+                             "me": os.path.splitext(g.get("man", ""))[1].lower() if m else "",
+                             **({"ts": tr["s"], "ti": tr["issues"], "ta": tr["almanac"]} if (tr := tracker_for(g)) else {})})
             return self._send(200, {"games": slim, "recent": read_recent(),
                                     "scale": read_settings().get("scale", 1),
                                     "collections": [[k, n] for k, n, _, _ in COLLECTIONS],
                                     "problems": problems()})
+        if u.path == "/api/tracker":
+            g = BY_ID.get(q.get("id", [""])[0])
+            return self._send(200, {"row": tracker_for(g) if g else None})
         if u.path == "/api/setupinfo":
             return self._send(200, setup_info())
         if u.path == "/api/info":
@@ -1180,6 +1349,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/setprogram":
                 set_program(data.get("file", ""), data.get("program", ""))
                 return self._send(200, setup_info())
+            if u.path == "/api/report":
+                g = BY_ID.get(data.get("id", ""))
+                if not g:
+                    raise KeyError("unknown game")
+                return self._send(200, report_draft(g, data.get("what", "")))
+            if u.path == "/api/opendraft":
+                open_draft(data.get("name", ""))
+                return self._send(200, {"ok": True})
             if u.path == "/api/removegame":
                 remove_game(data.get("file", ""))
                 return self._send(200, setup_info())

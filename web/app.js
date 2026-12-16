@@ -2340,6 +2340,8 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     if (!quiet && su.sound) sound("startwin");
     setTimeout(() => document.body.classList.remove("hourglass"), 1500);
     let last = Date.now();
+    // after eXo's setup (install, uninstall) the app calls this
+    window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); };
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
     if (!quiet) openStartFolder(su.open);

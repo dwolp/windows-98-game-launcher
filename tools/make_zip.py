@@ -21,8 +21,8 @@ NAME = "Windows 98 SE"
 
 # The kit's program and its games lists; not its caches, logs, backups or profile maps
 KIT_FILES = ["kit.ps1", "README.txt", "games.txt", "dos-games.txt", "win3x-games.txt",
-             "2 Apply games list.bat", "3 Apply DOS games list.bat",
-             "4 Apply Win3x games list.bat"]
+             "1 Apply games list.bat", "2 Apply DOS games list.bat",
+             "3 Apply Win3x games list.bat"]
 
 KIT_INI = """# eXo + Rust-DOS kit settings
 # Games Setup (Control Panel) fills in the collection folders when you add them there.

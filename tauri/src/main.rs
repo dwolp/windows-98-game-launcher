@@ -243,6 +243,11 @@ fn main() {
                     }
                 }
                 core::Ui::Exit => handle.exit(0),
+                core::Ui::GamesChanged => {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.eval("window.onGamesChanged && window.onGamesChanged()");
+                    }
+                }
             }));
             Ok(())
         })

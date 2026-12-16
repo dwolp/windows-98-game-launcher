@@ -18,6 +18,8 @@ pub enum Ui {
     Zoom(f64),
     FullScreen(bool),
     Exit,
+    /// eXo's setup closed: the page reads the games again (installed or not)
+    GamesChanged,
 }
 
 pub struct Paths {
@@ -761,7 +763,10 @@ fn run_setup(bat: &Path) -> Result<(), String> {
     win::minimize(h);
     std::thread::spawn(move || {
         let _ = child.wait();
-        win::bring_back(my_window()); // the page re-reads the games when it gets focus
+        win::bring_back(my_window());
+        if let Some(ui) = st().ui.get() {
+            ui(Ui::GamesChanged); // not only on focus: that re-read is skipped within 5 s of the last one
+        }
     });
     Ok(())
 }
@@ -979,7 +984,7 @@ fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()
     std::fs::write(&f, bytes)
 }
 
-/// The kit's apply for that collection (what "2 Apply games list.bat" runs), hidden.
+/// The kit's apply for that collection (what "1 Apply games list.bat" runs), hidden.
 fn run_apply(c: &str) {
     use std::os::windows::process::CommandExt;
     st().apply.lock().unwrap().0 = true;

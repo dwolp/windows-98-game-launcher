@@ -1,0 +1,1808 @@
+// Windows 98 SE for the eXo collections and Rust-DOS (Claude, 2026-12-15).
+// Icons, bitmaps, sounds and the font come from eXo's own Windows 98 SE.
+"use strict";
+
+// ------------------------------------------------------------------ basics
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const el = (tag, cls, html) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+};
+const W98 = "win98/";
+const sound = (name) => { const a = new Audio(`${W98}sounds/${name}.wav`); a.play().catch(() => {}); return a; };
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Token": window.TOKEN }, body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ------------------------------------------------------------------ icons
+const ICO = {
+  computer: "explorer-100", folder: "shell32-4", folderopen: "shell32-5", recycle: "shell32-32", recyclefull: "shell32-33",
+  programs: "shell32-20", documents: "shell32-21", settings: "shell32-22", find: "shell32-23", help: "shell32-24",
+  run: "shell32-25", logoff: "shell32-45", shutdown: "shell32-28", favorites: "shell32-44", update: "shell32-47",
+  control: "shell32-36", dos: "pifmgr-1", w9x: "shell32-3", w3x: "user-100", cd: "shell32-12", hdd: "shell32-8",
+  info: "user-104", warn: "user-101", question: "user-102", error: "user-103", volume: "sndvol32-304",
+  winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
+  notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
+  image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
+  mplayerapp: "mplayer-10", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+};
+const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
+const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
+function icoUrl(key, size = 32) {
+  if (key === "rustdos") return RUSTDOS_URL;
+  const n = ICO[key] || key;
+  return `${W98}icons/${n}${size === 16 && NO16.has(n) ? "" : "-" + size}.ico`;
+}
+const img = (key, size = 32, attrs = "") =>
+  `<img src="${icoUrl(key, size)}" width="${size}" height="${size}" draggable="false" alt="" ${attrs}>`;
+// An icon that turns blue-dithered when selected, as Windows 98 draws it.
+function icw(key, size = 32, shortcut = false, badge = false) {
+  const u = icoUrl(key, size);
+  return `<span class="icw" style="--u:url('${u}')">${img(key, size)}${shortcut ? `<img class="ov" src="${icoUrl("shortcut", size)}" width="${size}" height="${size}" alt="">` : ""}` +
+    `${badge ? `<img class="bdg${size === 16 ? " s" : ""}" src="${icoUrl("dosbox", 16)}" alt="" title="Plays in eXo's DOSBox">` : ""}</span>`;
+}
+// eXo's DOSBox mark: an installed game that won't start in Rust-DOS
+const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
+
+// ------------------------------------------------------------------ games
+let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1;
+let showAll = store.get("showAll", false);
+const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd" };
+const COLL_NAME = { own: "CD Games" };
+const COLL_TYPE = { w9x: "Windows 95 Game", w3x: "Windows 3.1 Game", dos: "MS-DOS Game", own: "CD Game" };
+const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F" };
+
+async function loadGames() {
+  const data = await api("/api/games");
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1;
+  for (const [k, n] of COLLS) COLL_NAME[k] = n;
+  BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
+  applyFilter();
+}
+function applyFilter() { GAMES = showAll ? ALL : ALL.filter((g) => g.i); }
+function setShowAll(v) { showAll = v; store.set("showAll", v); applyFilter(); refreshAll(); }
+const gamesOf = (c) => GAMES.filter((g) => g.c === c);
+const allColls = () => [...COLLS.map(([c]) => c), "own"];
+
+// Screenshot checks (#demo=...) never start anything
+const DEMO = /demo=/.test(location.hash);
+async function launch(id) {
+  if (DEMO) return;
+  document.body.classList.add("hourglass");
+  setTimeout(() => document.body.classList.remove("hourglass"), 3000);
+  try {
+    const r = await api("/api/launch", { id });
+    if (r.recent) { RECENT = r.recent; refreshAll("recent"); }
+  } catch (e) {
+    document.body.classList.remove("hourglass");
+    msgBox("Error", esc(e.message), "error");
+  }
+}
+
+// ------------------------------------------------------------------ places
+// eXo's Install.bat: installs the game, or once installed opens eXo's setup menu
+// (Configure settings / Uninstall the game)
+async function setupGame(id) {
+  if (DEMO) return;
+  try { await api("/api/setup", { id }); }
+  catch (e) { msgBox("Error", esc(e.message), "error"); }
+}
+const isExo = (g) => g.c !== "own";
+// What a double-click does: the menu's bold item
+const openGame = (g) => (g.i || !isExo(g) ? launch(g.id) : setupGame(g.id));
+function gameOpenItems(g) {
+  if (!isExo(g)) return [{ label: "&Open", bold: true, action: () => launch(g.id) }];
+  if (!g.i) return [{ label: "&Install", bold: true, action: () => setupGame(g.id) }];
+  return [{ label: "&Open", bold: true, action: () => launch(g.id) },
+    { label: "&Uninstall or Configure...", action: () => setupGame(g.id) }];
+}
+
+// root = My Games; mycomputer; coll; recent; bin; control
+const ROOT = { type: "root" };
+const MYCOMP = { type: "mycomputer" };
+const child = (parent, props) => ({ ...props, parent });
+function nodeName(n) {
+  switch (n.type) {
+    case "root": return "My Games";
+    case "mycomputer": return "My Computer";
+    case "coll": return n.parent?.type === "mycomputer" ? `${COLL_NAME[n.c]} (${COLL_DRIVE[n.c]}:)` : COLL_NAME[n.c];
+    case "recent": return "Recently Played";
+    case "bin": return "Recycle Bin";
+    case "control": return "Control Panel";
+    case "game": return n.g.t;
+    case "extras": return n.sub ? n.sub.split("/").pop() : "Extras";
+  }
+}
+function nodeIcon(n, small) {
+  if (n.type === "mycomputer") return "computer";
+  if (n.type === "bin") return store.get("bin", []).length ? "recyclefull" : "recycle";
+  if (n.type === "control") return "control";
+  if (n.type === "coll" && n.parent?.type === "mycomputer") return n.c === "own" ? "cd" : "hdd";
+  if (n.type === "recent") return "documents";
+  return small ? "folderopen" : "folder";
+}
+const nodePath = (n) => {
+  if (n.type === "mycomputer") return "My Computer";
+  if (n.type === "bin") return "C:\\RECYCLED";
+  if (n.type === "control") return "Control Panel";
+  if (n.type === "coll" && n.parent?.type === "mycomputer") return `${COLL_DRIVE[n.c]}:\\`;
+  const parts = [];
+  for (let p = n; p; p = p.parent) parts.unshift(nodeName(p));
+  return "C:\\My Games" + (parts.length > 1 ? "\\" + parts.slice(1).join("\\") : "");
+};
+function folderItems(n) {
+  switch (n.type) {
+    case "root":
+      return [...allColls().map((c) => ({ kind: "folder", node: child(ROOT, { type: "coll", c }) })),
+        { kind: "folder", node: child(ROOT, { type: "recent" }) }];
+    case "mycomputer":
+      return [...allColls().map((c) => ({ kind: "folder", node: child(MYCOMP, { type: "coll", c }) })),
+        { kind: "folder", node: child(MYCOMP, { type: "control" }) }];
+    case "coll": return gamesOf(n.c).map((g) => ({ kind: "game", g }));
+    case "recent": return RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).map((g) => ({ kind: "game", g }));
+    case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
+    case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
+      desc: "Changes the appearance of your desktop, such as the background and screen area." }];
+    case "game": return gameFolderItems(n.g);
+    case "extras": return extrasItems(n);
+  }
+}
+const itemName = (it) => (it.kind === "game" ? it.g.t : it.kind === "folder" ? nodeName(it.node) : it.name);
+const itemIcon = (it) => (it.kind === "game" ? COLL_ICON[it.g.c] : it.kind === "folder" ? nodeIcon(it.node)
+  : it.kind === "file" ? (it.ext === "bat" || it.ext === "cmd" ? "dos" : ftype(it.ext).icon) : it.icon);
+
+function sortItems(items, key, desc) {
+  const folders = items.filter((i) => i.kind !== "game");
+  const games = items.filter((i) => i.kind === "game").sort((a, b) =>
+    (a.g[key] || "\uffff").localeCompare(b.g[key] || "\uffff", undefined, { numeric: true, sensitivity: "base" }) ||
+    a.g.t.localeCompare(b.g.t));
+  return folders.concat(desc ? games.reverse() : games);
+}
+
+// ------------------------------------------------------------------ game folders, manuals, extras
+// A game opens as a folder too (Explore): Play, its manual, its Extras, Uninstall.
+const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", r98: "Rust-DOS, Windows 98", rd: "Rust-DOS",
+  exo: g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
+const collNode = (c) => child(ROOT, { type: "coll", c });
+const gameNode = (g) => child(collNode(g.c), { type: "game", g });
+const extrasNode = (g, parent) => child(parent || gameNode(g), { type: "extras", g, sub: "" });
+const EXTRAS = new Map();           // "id|sub" -> items, once listed
+const exKey = (n) => `${n.g.id}|${n.sub}`;
+async function loadExtras(n) {
+  const r = await api(`/api/extras?id=${encodeURIComponent(n.g.id)}&sub=${encodeURIComponent(n.sub)}`);
+  EXTRAS.set(exKey(n), r.items);
+}
+function gameFolderItems(g) {
+  const out = [];
+  if (g.i || !isExo(g)) out.push({ kind: "action", name: `Play ${g.t}`, icon: COLL_ICON[g.c], open: () => launch(g.id),
+    desc: g.r ? `Plays in ${RUNS_TEXT(g)}.` : "" });
+  else out.push({ kind: "action", name: `Install ${g.t}`, icon: "setupapp", open: () => setupGame(g.id), desc: "Installs the game with eXo's setup." });
+  if (g.m) out.push({ kind: "file", g, src: "m", rel: "", name: `${g.t} Manual${g.me}`, ext: g.me.slice(1) });
+  if (g.x) out.push({ kind: "folder", node: extrasNode(g) });
+  if (g.i && isExo(g)) out.push({ kind: "action", name: `Uninstall ${g.t}`, icon: "setupapp", open: () => setupGame(g.id),
+    desc: "eXo's setup menu: configure settings or uninstall the game." });
+  return out;
+}
+function extrasItems(n) {
+  const list = EXTRAS.get(exKey(n));
+  if (!list) return [];
+  return list.map((f) => f.d
+    ? { kind: "folder", node: child(n, { type: "extras", g: n.g, sub: n.sub ? `${n.sub}/${f.n}` : f.n }) }
+    : { kind: "file", g: n.g, src: "x", rel: n.sub ? `${n.sub}/${f.n}` : f.n, name: f.n, size: f.s, ext: extOf(f.n) });
+}
+const extOf = (n) => (/\.([^.\\/]+)$/.exec(n)?.[1] || "").toLowerCase();
+
+// What a file is, and what opens it
+const FTYPES = [
+  [["txt", "nfo", "diz", "asc", "ini", "cfg", "log", "me", "1st", "now", "faq", "lst", "bat", "cmd"], "text", "notepad", "Text Document"],
+  [["pdf"], "doc", "pdf", "PDF Document"],
+  [["htm", "html"], "doc", "html", "HTML Document"],
+  [["jpg", "jpeg", "png", "gif", "bmp", "webp"], "image", "image", "Image"],
+  [["mp3", "ogg", "opus", "wav", "flac", "m4a"], "audio", "audio", "Sound"],
+  [["mid", "midi", "rmi"], "ext", "midi", "MIDI Sequence"],
+  [["mp4", "m4v", "webm", "ogv"], "video", "video", "Video Clip"],
+  [["avi", "mpg", "mpeg", "mkv", "wmv", "mov"], "ext", "video", "Video Clip"],
+  [["doc", "rtf", "wri", "docx"], "ext", "wdoc", "Document"],
+  [["exe", "com"], "ext", "app", "Application"],
+];
+function ftype(ext) {
+  for (const [exts, kind, icon, type] of FTYPES) if (exts.includes(ext)) return { kind, icon, type: ext === "bat" ? "MS-DOS Batch File" : type };
+  return { kind: "ext", icon: "unknown", type: ext ? `${ext.toUpperCase()} File` : "File" };
+}
+// .bat files in Extras are eXo's alternate launchers: they run, not open in Notepad
+const fileKind = (it) => (it.ext === "bat" || it.ext === "cmd" ? "ext" : ftype(it.ext).kind);
+const fileUrl = (it) => it.src === "m"
+  ? `/m/${encodeURIComponent(it.g.id)}/${encodeURIComponent(it.name)}`
+  : `/x/${encodeURIComponent(it.g.id)}/${it.rel.split("/").map(encodeURIComponent).join("/")}`;
+const fmtSize = (n) => (n == null ? "" : n < 1024 ? `${n} bytes` : `${Math.max(1, Math.round(n / 1024)).toLocaleString()}KB`);
+function openFile(it, siblings = []) {
+  const k = fileKind(it);
+  if (k === "text") return openNotepad(it);
+  if (k === "doc") return openDocument(it);
+  if (k === "image") return openImaging(it, siblings.filter((s) => s.kind === "file" && fileKind(s) === "image"));
+  if (k === "audio" || k === "video") {
+    const list = siblings.filter((s) => s.kind === "file" && fileKind(s) === k);
+    return openMediaPlayer(list.length ? list : [it], Math.max(0, list.indexOf(it)));
+  }
+  openExternal(it);
+}
+async function openExternal(it) {
+  if (DEMO) return;
+  try { await api("/api/openfile", { id: it.g.id, kind: it.src, p: it.rel }); }
+  catch (e) { msgBox(it.name, esc(e.message), "error"); }
+}
+const openManual = (g) => openFile({ kind: "file", g, src: "m", rel: "", name: `${g.t} Manual${g.me}`, ext: g.me.slice(1) });
+
+// Notepad: text the way DOS wrote it (code page 437 for .nfo/.diz art)
+const CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
+function decodeText(buf, ext) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder("utf-8").decode(b.subarray(3));
+  const dos = () => { let s = ""; for (const c of b) s += c < 128 ? String.fromCharCode(c) : CP437[c - 128]; return s; };
+  if (["nfo", "diz", "asc"].includes(ext)) return dos();
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch {}
+  let box = 0, high = 0;
+  for (const c of b) if (c >= 128) { high++; if (c >= 0xb0 && c <= 0xdf) box++; }
+  return high && box / high > 0.5 ? dos() : new TextDecoder("windows-1252").decode(b);
+}
+function openTextWindow(title, text, nfo = false) {
+  const W = createWindow({ title: `${title} - Notepad`, icon: "notepadapp", w: 680, h: 480 });
+  W.body.innerHTML = `<div class="menubar" style="flex:none"></div><textarea class="notepad${nfo ? " nfo" : ""}" readonly spellcheck="false" wrap="off"></textarea>`;
+  const ta = $("textarea", W.body);
+  ta.value = text;
+  let wrap = false;
+  menuBar($(".menubar", W.body), {
+    File: () => [{ label: "&Close", action: () => W.close() }],
+    Edit: () => [{ label: "&Copy", action: () => navigator.clipboard?.writeText(ta.value.slice(ta.selectionStart, ta.selectionEnd)) },
+      { label: "Select &All", action: () => { ta.focus(); ta.select(); } }, { sep: true },
+      { label: "&Word Wrap", check: wrap, action: () => { wrap = !wrap; ta.wrap = wrap ? "soft" : "off"; } }],
+    Search: () => [{ label: "&Find...", action: () => {
+      const q = prompt("Find what:"); if (!q) return;
+      const i = ta.value.toLowerCase().indexOf(q.toLowerCase(), ta.selectionEnd);
+      if (i >= 0) { ta.focus(); ta.setSelectionRange(i, i + q.length); } else msgBox("Notepad", `Cannot find "${esc(q)}"`, "info");
+    } }],
+    Help: () => [{ label: "&About Notepad", action: showAbout }],
+  });
+  return W;
+}
+async function openNotepad(it) {
+  try {
+    const r = await fetch(fileUrl(it));
+    if (!r.ok) throw new Error(`Cannot find the file '${it.name}'.`);
+    openTextWindow(it.name, decodeText(await r.arrayBuffer(), it.ext), true);
+  } catch (e) { msgBox("Notepad", esc(e.message), "error"); }
+}
+function openDocument(it) {
+  const pdf = it.ext === "pdf";
+  const W = createWindow({ title: pdf ? it.name : `${it.name} - Microsoft Internet Explorer`, icon: pdf ? "pdf" : "explorer", w: 860, h: 620 });
+  W.body.innerHTML = `<iframe class="docframe sunken" src="${esc(fileUrl(it))}"></iframe>`;
+  W.toggleMax();
+}
+function openImaging(it, list) {
+  if (!list.includes(it)) list = [it];
+  let i = list.indexOf(it), fit = true;
+  const W = createWindow({ title: "", icon: "imaging", w: 760, h: 560 });
+  W.body.innerHTML = `<div class="menubar" style="flex:none"></div>
+    <div class="imgbar"><button class="btn pv"><span>&lt; Previous</span></button><button class="btn nx"><span>Next &gt;</span></button>
+      <button class="btn ft"><span>Best Fit</span></button><button class="btn ac"><span>Actual Size</span></button></div>
+    <div class="imgview sunken"><img alt=""></div><div class="statusbar"><div class="s1"></div><div class="grip-r">o</div></div>`;
+  const show = () => {
+    const cur = list[i];
+    W.setTitle(`${cur.name} - Imaging`);
+    const im = $(".imgview img", W.body);
+    im.src = fileUrl(cur);
+    im.className = fit ? "fit" : "";
+    $(".s1", W.body).textContent = `${i + 1} of ${list.length}  ${fmtSize(cur.size)}`;
+    $(".pv", W.body).disabled = i === 0; $(".nx", W.body).disabled = i === list.length - 1;
+  };
+  $(".pv", W.body).onclick = () => { if (i > 0) { i--; show(); } };
+  $(".nx", W.body).onclick = () => { if (i < list.length - 1) { i++; show(); } };
+  $(".ft", W.body).onclick = () => { fit = true; show(); };
+  $(".ac", W.body).onclick = () => { fit = false; show(); };
+  W.el.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") $(".nx", W.body).click(); if (e.key === "ArrowLeft") $(".pv", W.body).click(); });
+  menuBar($(".menubar", W.body), { File: () => [{ label: "&Close", action: () => W.close() }],
+    View: () => [{ label: "&Best Fit", radio: fit, action: () => { fit = true; show(); } }, { label: "&Actual Size", radio: !fit, action: () => { fit = false; show(); } }],
+    Help: () => [{ label: "&About Imaging", action: showAbout }] });
+  show();
+}
+const hms = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
+function openMediaPlayer(list, start) {
+  let i = start;
+  const video = fileKind(list[0]) === "video";
+  const W = createWindow({ title: "", icon: "mplayerapp", w: video ? 720 : 420, h: video ? 520 : 360 });
+  W.body.innerHTML = `<div class="menubar" style="flex:none"></div>
+    <div class="mpscreen ${video ? "" : "audio"}">${video ? "<video></video>" : `<audio></audio>${img("audio")}<div class="mpname"></div>`}</div>
+    ${video || list.length < 2 ? "" : `<div class="mplist sunken"></div>`}
+    <div class="mpbar"><input type="range" class="seek" min="0" max="1000" value="0">
+      <div class="mpbtns"><button class="btn mpb pl" title="Play"><span>\u25b6</span></button><button class="btn mpb pa" title="Pause"><span>\u2759\u2759</span></button><button class="btn mpb st" title="Stop"><span>\u25a0</span></button>
+        <div class="tbsep"></div><button class="btn mpb pr" title="Previous"><span>\u23ee</span></button><button class="btn mpb nx" title="Next"><span>\u23ed</span></button>
+        <span class="mptime"></span></div></div>`;
+  const m = $(video ? "video" : "audio", W.body), seek = $(".seek", W.body);
+  const load = (play = true) => {
+    const cur = list[i];
+    W.setTitle(`${cur.name} - Media Player`);
+    m.src = fileUrl(cur);
+    if (!video) $(".mpname", W.body).textContent = cur.name;
+    $$(".mplist div", W.body).forEach((d, j) => d.classList.toggle("sel", j === i));
+    if (play) m.play().catch(() => {});
+  };
+  const lst = $(".mplist", W.body);
+  if (lst) list.forEach((f, j) => { const d = el("div", "", esc(f.name)); d.ondblclick = () => { i = j; load(); }; lst.appendChild(d); });
+  $(".pl", W.body).onclick = () => m.play().catch(() => {});
+  $(".pa", W.body).onclick = () => m.pause();
+  $(".st", W.body).onclick = () => { m.pause(); m.currentTime = 0; };
+  $(".pr", W.body).onclick = () => { if (i > 0) { i--; load(); } };
+  $(".nx", W.body).onclick = () => { if (i < list.length - 1) { i++; load(); } };
+  m.onended = () => { if (i < list.length - 1) { i++; load(); } };
+  let dragging = false;
+  seek.onmousedown = () => { dragging = true; };
+  seek.onchange = () => { dragging = false; if (m.duration) m.currentTime = seek.value / 1000 * m.duration; };
+  m.ontimeupdate = () => {
+    if (!dragging && m.duration) seek.value = Math.round(m.currentTime / m.duration * 1000);
+    $(".mptime", W.body).textContent = `${hms(m.currentTime)} / ${hms(m.duration)}`;
+  };
+  W.onClose = () => { m.pause(); m.removeAttribute("src"); m.load(); };
+  menuBar($(".menubar", W.body), { File: () => [{ label: "&Close", action: () => W.close() }],
+    Play: () => [{ label: "&Play", action: () => m.play().catch(() => {}) }, { label: "P&ause", action: () => m.pause() }, { label: "&Stop", action: () => $(".st", W.body).click() }],
+    Help: () => [{ label: "&About Media Player", action: showAbout }] });
+  load();
+}
+function gameSubmenu(g) {
+  const out = [];
+  if (g.i) out.push({ label: `Play ${g.t}`, icon: COLL_ICON[g.c], action: () => launch(g.id) });
+  else out.push({ label: `Install ${g.t}`, icon: "setupapp", action: () => setupGame(g.id) });
+  if (g.m) out.push({ label: `${g.t} Manual`, icon: ftype(g.me.slice(1)).icon, action: () => openManual(g) });
+  if (g.x) out.push({ label: "Extras", icon: "folder", action: () => openFolder(extrasNode(g)) });
+  if (g.i) out.push({ sep: true }, { label: `Uninstall ${g.t}`, icon: "setupapp", action: () => setupGame(g.id) });
+  return out;
+}
+
+// ------------------------------------------------------------------ item views
+function renderItems(container, items, view, opts) {
+  container.innerHTML = "";
+  const sel = { idx: -1 };
+  const els = [];
+  const select = (i, scroll = true) => {
+    els[sel.idx]?.classList.remove("sel");
+    sel.idx = i;
+    if (els[i]) { els[i].classList.add("sel"); if (scroll) els[i].scrollIntoView({ block: "nearest" }); }
+    opts.onSelect?.(items[i] || null);
+  };
+  const open = (i) => items[i] && opts.onOpen(items[i]);
+  if (!items.length) {
+    opts.onSelect?.(null);
+  } else if (view === "details") {
+    const t = el("table", "details");
+    const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
+    t.innerHTML = "<colgroup>" + cols.map((c) => `<col style="width:${c[2]}px">`).join("") + "</colgroup>";
+    const head = el("tr");
+    for (const [k, label] of cols) {
+      const th = el("th", null, esc(label));
+      th.onclick = () => opts.onSort?.(k);
+      head.appendChild(th);
+    }
+    t.appendChild(el("thead")).appendChild(head);
+    const body = el("tbody");
+    items.forEach((it) => {
+      const tr = el("tr");
+      const g = it.kind === "game" ? it.g : null;
+      const cell = (k) => {
+        if (k === "t") return `<td class="n">${icw(itemIcon(it), 16, false, exoBadge(it))}<span class="lb">${esc(itemName(it))}</span></td>`;
+        if (k === "type") return `<td>${g ? COLL_TYPE[g.c] : it.kind === "applet" ? "Control Panel applet" : it.kind === "file" ? ftype(it.ext).type
+          : it.kind === "action" ? "Shortcut" : "File Folder"}</td>`;
+        if (k === "size") return `<td style="text-align:right">${it.kind === "file" ? fmtSize(it.size) : ""}</td>`;
+        if (k === "r") return `<td>${g ? esc(RUNS_TEXT(g)) : ""}</td>`;
+        if (k === "in") return `<td>${g ? esc(COLL_NAME[g.c]) : ""}</td>`;
+        return `<td>${g ? esc(g[k]) : ""}</td>`;
+      };
+      tr.innerHTML = cols.map(([k]) => cell(k)).join("");
+      body.appendChild(tr);
+      els.push(tr);
+    });
+    t.appendChild(body);
+    container.appendChild(t);
+  } else {
+    const wrap = el("div", "view-" + view);
+    const frag = document.createDocumentFragment();
+    const small = view === "list" || view === "small";
+    items.forEach((it) => {
+      const d = el("div", "item");
+      if (view === "thumbs" && it.kind === "game" && it.g.c !== "own") {
+        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="/img?id=${encodeURIComponent(it.g.id)}" alt=""
+          onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div><span class="lb">${esc(itemName(it))}</span>`;
+      } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
+        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div><span class="lb">${esc(itemName(it))}</span>`;
+      } else if (view === "thumbs") {
+        d.innerHTML = `<div class="thumb">${icw(itemIcon(it), 32, false, exoBadge(it))}</div><span class="lb">${esc(itemName(it))}</span>`;
+      } else {
+        d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}<span class="lb">${esc(itemName(it))}</span>`;
+      }
+      frag.appendChild(d);
+      els.push(d);
+    });
+    wrap.appendChild(frag);
+    container.appendChild(wrap);
+  }
+  els.forEach((e, i) => {
+    e.onmousedown = (ev) => { container.focus(); select(i, false); ev.stopPropagation(); };
+    e.ondblclick = () => open(i);
+    e.oncontextmenu = (ev) => {
+      ev.preventDefault(); ev.stopPropagation(); select(i, false);
+      openMenu(itemMenu(items[i], opts), ev.clientX, ev.clientY);
+    };
+  });
+  container.onmousedown = (ev) => { if (ev.target === container || ev.target.classList.contains("view-" + view)) { container.focus(); select(-1); } };
+  container.oncontextmenu = (ev) => { ev.preventDefault(); opts.onBackground?.(ev); };
+  container.tabIndex = 0;
+  let typed = "", typedAt = 0;
+  container.onkeydown = (ev) => {
+    const n = items.length;
+    if (ev.key === "Backspace") { opts.onBack?.(); ev.preventDefault(); return; }
+    if (ev.key === "F5") { ev.preventDefault(); opts.onRefresh?.(); return; }
+    if (!n) return;
+    if (ev.key === "Enter" && ev.altKey) { const it = items[sel.idx]; if (it?.kind === "game") showProps(it.g); return; }
+    if (ev.key === "Enter") { open(sel.idx); return; }
+    const vertical = view === "details" || view === "list";
+    const keys = { ArrowRight: view === "details" ? 0 : 1, ArrowLeft: view === "details" ? 0 : -1, Home: -1e9, End: 1e9 };
+    if (ev.key in keys || ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      let i = Math.max(sel.idx, 0);
+      if (ev.key in keys) i = sel.idx < 0 ? 0 : Math.min(n - 1, Math.max(0, i + keys[ev.key]));
+      else if (vertical) i = Math.min(n - 1, Math.max(0, i + (ev.key === "ArrowDown" ? 1 : -1)));
+      else {
+        const cur = els[i].getBoundingClientRect(), down = ev.key === "ArrowDown";
+        for (let k = i + (down ? 1 : -1); k >= 0 && k < n; k += down ? 1 : -1) {
+          const r = els[k].getBoundingClientRect();
+          if (Math.abs(r.left - cur.left) < 4 && (down ? r.top > cur.top : r.top < cur.top)) { i = k; break; }
+        }
+      }
+      select(i);
+      return;
+    }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey) {
+      const now = Date.now();
+      typed = now - typedAt > 900 ? ev.key.toLowerCase() : typed + ev.key.toLowerCase();
+      typedAt = now;
+      const start = typed.length === 1 ? sel.idx + 1 : Math.max(sel.idx, 0);
+      for (let k = 0; k < n; k++) {
+        const j = (start + k) % n;
+        if (itemName(items[j]).toLowerCase().startsWith(typed)) { select(j); break; }
+      }
+    }
+  };
+  return { select, selected: () => items[sel.idx] };
+}
+
+function itemMenu(it, opts) {
+  if (it.kind === "folder" || it.kind === "applet") {
+    return [
+      { label: "&Open", bold: true, action: () => opts.onOpen(it) },
+      ...(it.kind === "folder" ? [{ label: "E&xplore", action: () => openFolder(it.node) }] : []),
+      { sep: true }, { label: "Create &Shortcut", disabled: true }, { sep: true },
+      { label: "P&roperties", disabled: it.kind === "applet", action: () => showFolderProps(it.node) },
+    ];
+  }
+  if (it.kind === "file") {
+    return [{ label: "&Open", bold: true, action: () => opts.onOpen(it) },
+      ...(fileKind(it) !== "ext" ? [{ label: "Open &with Windows", action: () => openExternal(it) }] : []),
+      { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true }, { sep: true },
+      { label: "P&roperties", disabled: true }];
+  }
+  if (it.kind === "action") return [{ label: "&Open", bold: true, action: () => it.open() }];
+  const g = it.g;
+  if (it.binned) {
+    return [{ label: "R&estore", bold: true, action: () => restoreShortcut(g.id) }, { sep: true },
+      { label: "Cu&t", disabled: true }, { sep: true }, { label: "&Delete", action: () => emptyBin([g.id]) },
+      { sep: true }, { label: "P&roperties", action: () => showProps(g) }];
+  }
+  const onDesk = store.get("shortcuts", []).includes(g.id);
+  return [
+    ...gameOpenItems(g),
+    ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g)) }] : []),
+    ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
+    { label: "&Quick View", disabled: true },
+    { sep: true },
+    { label: "Se&nd To", sub: () => [
+      { label: "Desktop (create shortcut)", icon: "showdesk", disabled: onDesk, action: () => addShortcut(g.id) },
+    ] },
+    { sep: true },
+    { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
+    { sep: true },
+    { label: "Create &Shortcut", disabled: onDesk, action: () => addShortcut(g.id) },
+    { label: "&Delete", disabled: true }, { label: "Rena&me", disabled: true },
+    { sep: true },
+    { label: "P&roperties", action: () => showProps(g) },
+  ];
+}
+
+// ------------------------------------------------------------------ windows
+let zTop = 10, cascade = 0;
+const WINS = new Set();
+
+function zoom(from, to, done) {
+  const z = el("div", "zoomrect");
+  document.body.appendChild(z);
+  Object.assign(z.style, { left: from.left + "px", top: from.top + "px", width: from.width + "px", height: "18px" });
+  z.animate([
+    { left: from.left + "px", top: from.top + "px", width: from.width + "px" },
+    { left: to.left + "px", top: to.top + "px", width: to.width + "px" },
+  ], { duration: 170, easing: "linear" }).onfinish = () => { z.remove(); done?.(); };
+}
+
+// Caption button glyphs, pixel for pixel as Windows 98 draws them on a 16x14 button
+// (rects: x, y, w, h), so they stay crisp at any screen area.
+const GLYPH_RECTS = {
+  min: [[4, 9, 6, 2]],
+  max: [[3, 2, 9, 2], [3, 4, 1, 7], [11, 4, 1, 7], [3, 10, 9, 1]],
+  restore: [[5, 1, 6, 2], [5, 3, 1, 1], [10, 3, 1, 4], [9, 6, 1, 1], [2, 4, 6, 2], [2, 6, 1, 4], [7, 6, 1, 4], [2, 9, 6, 1]],
+  close: [[4, 3, 2, 1], [10, 3, 2, 1], [5, 4, 2, 1], [9, 4, 2, 1], [6, 5, 4, 1], [7, 6, 2, 1], [6, 7, 4, 1], [5, 8, 2, 1], [9, 8, 2, 1], [4, 9, 2, 1], [10, 9, 2, 1]],
+};
+const glyph = (k) => `<svg class="gl" width="16" height="14" viewBox="0 0 16 14" shape-rendering="crispEdges">${GLYPH_RECTS[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
+const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+
+function createWindow({ title, icon, w = 640, h = 440, x, y, resizable = true, dialog = false, modal = false }) {
+  const win = el("div", "window");
+  const off = (cascade++ % 8) * 22;
+  const vw = innerWidth, vh = innerHeight - 28;
+  w = Math.min(w, vw - 8); h = Math.min(h, vh - 8);
+  Object.assign(win.style, { width: w + "px", height: h + "px",
+    left: (x ?? Math.max(0, Math.min(vw - w, 40 + off))) + "px", top: (y ?? Math.max(0, Math.min(vh - h, 20 + off))) + "px" });
+  win.innerHTML = `<div class="titlebar">${icon ? img(icon, 16) : ""}<span class="tt"></span>
+    ${dialog ? "" : `<button class="btn cbtn mn" tabindex="-1">${glyph("min")}</button><button class="btn cbtn mx" tabindex="-1">${glyph("max")}</button>`}
+    <button class="btn cbtn close" tabindex="-1">${glyph("close")}</button></div><div class="wbody"></div>${resizable ? EDGES.map((e) => `<div class="rz ${e}" data-e="${e}"></div>`).join("") : ""}`;
+  const W = {
+    el: win, body: $(".wbody", win), dialog,
+    setTitle(t) { $(".tt", win).textContent = t; if (W.task) $(".t", W.task).textContent = t; },
+    setIcon(k) { const i = $(".titlebar img", win); if (i) i.src = icoUrl(k, 16); if (W.task) $("img", W.task).src = icoUrl(k, 16); },
+    activate() {
+      for (const o of WINS) { o.el.classList.remove("active"); o.task?.classList.remove("pressed"); }
+      win.classList.remove("min");
+      win.classList.add("active");
+      W.task?.classList.add("pressed");
+      win.style.zIndex = ++zTop;
+    },
+    minimize() {
+      const from = win.getBoundingClientRect(), to = W.task.getBoundingClientRect();
+      win.classList.add("min"); win.classList.remove("active"); W.task.classList.remove("pressed");
+      zoom(from, to);
+      topWindow()?.activate();
+    },
+    restore() {
+      win.classList.remove("min");
+      const to = win.getBoundingClientRect();
+      win.classList.add("min");
+      zoom(W.task.getBoundingClientRect(), to, () => W.activate());
+    },
+    toggleMax() {
+      const from = win.getBoundingClientRect();
+      win.classList.toggle("max");
+      $(".mx", win).innerHTML = glyph(win.classList.contains("max") ? "restore" : "max");
+      zoom(from, win.getBoundingClientRect());
+    },
+    close() { win.remove(); W.task?.remove(); W.block?.remove(); WINS.delete(W); W.onClose?.(); topWindow()?.activate(); },
+  };
+  if (!dialog) {
+    W.task = el("button", "btn task", `${img(icon || "folder", 16)}<span class="t"></span>`);
+    W.task.onmousedown = (e) => e.stopPropagation();
+    W.task.onclick = () => (win.classList.contains("min") ? W.restore() : win.classList.contains("active") ? W.minimize() : W.activate());
+    $("#tasks").appendChild(W.task);
+    $(".mn", win).onclick = () => W.minimize();
+    $(".mx", win).onclick = () => W.toggleMax();
+    $(".titlebar", win).ondblclick = (e) => { if (!e.target.closest("button")) W.toggleMax(); };
+  }
+  if (modal) {
+    // Clicks outside a modal dialog only beep, as in Windows.
+    W.block = el("div");
+    W.block.style.cssText = `position:fixed;inset:0;z-index:${++zTop}`;
+    W.block.onmousedown = (e) => { e.stopPropagation(); sound("ding"); W.activate(); };
+    $("#windows").appendChild(W.block);
+  }
+  $(".close", win).onclick = () => W.close();
+  win.addEventListener("mousedown", () => W.activate(), true);
+  const drag = (e, mode) => {
+    if (e.button !== 0 || win.classList.contains("max")) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, r = win.getBoundingClientRect();
+    const mv = (ev) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (mode === "move") {
+        win.style.left = Math.min(innerWidth - 40, Math.max(-r.width + 60, r.left + dx)) + "px";
+        win.style.top = Math.min(innerHeight - 50, Math.max(0, r.top + dy)) + "px";
+      } else {
+        // any edge or corner: n/s move the top or bottom, e/w the right or left side
+        const minW = 200, minH = 100;
+        if (mode.includes("e")) win.style.width = Math.max(minW, r.width + dx) + "px";
+        if (mode.includes("s")) win.style.height = Math.max(minH, r.height + dy) + "px";
+        if (mode.includes("w")) { const w = Math.max(minW, r.width - dx); win.style.width = w + "px"; win.style.left = r.right - w + "px"; }
+        if (mode.includes("n")) { const h = Math.max(minH, r.height - dy); win.style.height = h + "px"; win.style.top = Math.max(0, r.bottom - h) + "px"; }
+      }
+    };
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
+  $(".titlebar", win).onmousedown = (e) => { if (!e.target.closest("button")) drag(e, "move"); };
+  if (resizable) for (const h of $$(".rz", win)) h.onmousedown = (e) => { e.stopPropagation(); drag(e, h.dataset.e); };
+  W.setTitle(title);
+  $("#windows").appendChild(win);
+  WINS.add(W);
+  W.activate();
+  return W;
+}
+function topWindow() {
+  let best = null;
+  for (const w of WINS) if (!w.el.classList.contains("min") && (!best || +w.el.style.zIndex > +best.el.style.zIndex)) best = w;
+  return best;
+}
+function centre(W) {
+  W.el.style.height = "auto";
+  const r = W.el.getBoundingClientRect();
+  W.el.style.left = Math.round((innerWidth - r.width) / 2) + "px";
+  W.el.style.top = Math.max(0, Math.round((innerHeight - 28 - r.height) / 2)) + "px";
+}
+
+// ------------------------------------------------------------------ menus
+let menuStack = [];
+function closeMenus(level = 0) {
+  while (menuStack.length > level) {
+    const m = menuStack.pop();
+    m.el.remove();
+    m.opts.onClose?.();
+  }
+}
+function openMenu(items, x, y, opts = {}, level = 0, fromRow = null) {
+  closeMenus(level);
+  const withIcons = items.some((i) => i.icon);
+  const m = el("div", "menu" + (opts.start ? " start" : withIcons ? " icons" : ""));
+  const rowsEl = opts.start ? el("div", "rows") : m;
+  if (opts.start) { m.appendChild(el("div", "banner")); m.appendChild(rowsEl); }
+  let timer = null;
+  for (const it of items) {
+    if (it.sep) { rowsEl.appendChild(el("div", "sep")); continue; }
+    const r = el("div", "row" + (it.disabled ? " dis" : ""));
+    const label = esc(it.label).replace(/&amp;(.)/, "<u>$1</u>");
+    r.innerHTML = (it.icon ? img(it.icon, opts.start ? 32 : 16) : "") +
+      `<span>${it.bold ? "<b>" + label + "</b>" : label}</span>` +
+      (it.sub ? `<span class="arr">8</span>` : "") +
+      (it.check ? `<span class="chk">a</span>` : it.radio ? `<span class="chk">h</span>` : "");
+    const openSub = () => {
+      const rr = r.getBoundingClientRect();
+      const sub = typeof it.sub === "function" ? it.sub() : it.sub;
+      openMenu(sub.length ? sub : [{ label: "(Empty)", disabled: true }], rr.right - 3, rr.top - 3, {}, level + 1, r);
+    };
+    r.onmouseenter = () => {
+      $$(".row.hi", rowsEl).forEach((o) => o.classList.remove("hi"));
+      r.classList.add("hi");
+      clearTimeout(timer);
+      if (menuStack[level + 1]?.fromRow === r) return;
+      timer = setTimeout(() => (it.sub && !it.disabled ? openSub() : closeMenus(level + 1)), 300);
+    };
+    r.onmousedown = (e) => e.stopPropagation();
+    r.onclick = () => {
+      if (it.disabled) return;
+      if (it.sub) { clearTimeout(timer); if (menuStack[level + 1]?.fromRow !== r) openSub(); return; }
+      closeMenus();
+      it.action?.();
+    };
+    rowsEl.appendChild(r);
+  }
+  m.onmousedown = (e) => e.stopPropagation();
+  $("#menus").appendChild(m);
+  const r = m.getBoundingClientRect();
+  if (x + r.width > innerWidth) x = fromRow ? fromRow.getBoundingClientRect().left - r.width + 3 : innerWidth - r.width;
+  if (y + r.height > innerHeight) { y = Math.max(0, innerHeight - r.height); if (!fromRow) m.classList.add("up"); }
+  m.style.left = Math.max(0, x) + "px";
+  m.style.top = y + "px";
+  menuStack.push({ el: m, opts, fromRow });
+  return m;
+}
+document.addEventListener("mousedown", () => closeMenus());
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function menuBar(bar, menus) {
+  for (const name of Object.keys(menus)) {
+    const mi = el("span", "mi", name.replace(/^(.)/, "<u>$1</u>"));
+    bar.appendChild(mi);
+    const show = () => {
+      closeMenus();
+      mi.classList.add("open");
+      const r = mi.getBoundingClientRect();
+      openMenu(menus[name](), r.left, r.bottom, { onClose: () => mi.classList.remove("open") });
+    };
+    mi.onmousedown = (e) => { e.stopPropagation(); mi.classList.contains("open") ? closeMenus() : show(); };
+    mi.onmouseenter = () => { if ($(".mi.open", bar) && !mi.classList.contains("open")) show(); };
+  }
+}
+
+// ------------------------------------------------------------------ explorer
+const OPEN_FOLDERS = new Set();
+const VIEWS = [["large", "Lar&ge Icons"], ["small", "S&mall Icons"], ["list", "&List"], ["details", "&Details"], ["thumbs", "T&humbnails"]];
+const TB = { back: 0, forward: 1, up: 28, cut: 5, copy: 6, paste: 7, undo: 8, del: 10, props: 15, views: 20 };
+
+function openFolder(node) {
+  const W = createWindow({ title: nodeName(node), icon: nodeIcon(node, true), w: 780, h: 520 });
+  const st = { node, back: [], fwd: [], view: store.get("view", "large"), sort: "t", desc: false, web: store.get("webview", true) };
+  W.body.innerHTML = `<div class="coolbar">
+      <div class="band menuband"><div class="menubar"></div><div class="throbber"><div></div></div></div>
+      <div class="band tb"></div>
+      <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai"></span><span class="t"></span><button class="btn ddb" tabindex="-1">6</button></div></div></div>
+    </div>
+    <div class="explorebox"><div class="webview"></div><div class="content"></div></div>
+    <div class="statusbar"><div class="s1"></div><div class="s2" style="width:140px"></div><div class="s3" style="width:140px"></div><div class="grip-r">o</div></div>`;
+  const content = $(".content", W.body), wv = $(".webview", W.body), tb = $(".tb", W.body);
+  const tbtn = (key, label, fn, dd) => {
+    const b = el("div", "tbbtn" + (dd ? " hasdd" : ""), `<div class="ti" style="background-position:-${TB[key] * 20}px 0"></div><span>${label}</span>${dd ? '<span class="dd">6</span>' : ""}`);
+    b.onmousedown = (e) => e.stopPropagation();
+    b.onclick = (e) => { if (!b.classList.contains("dis")) fn(e, b); };
+    tb.appendChild(b);
+    return b;
+  };
+  const sepb = () => tb.appendChild(el("div", "tbsep2"));
+  let list = null, items = [];
+  const throb = () => $(".throbber div", W.body).animate([{ backgroundPosition: "0 0" }, { backgroundPosition: "0 -880px" }], { duration: 900, easing: "steps(40)" });
+  const nav = () => { sound("start"); throb(); render(); };
+  const go = (n) => { st.back.push(st.node); st.fwd = []; st.node = n; nav(); };
+  const up = () => { if (st.node.parent) go(st.node.parent); };
+  const back = () => { if (st.back.length) { st.fwd.push(st.node); st.node = st.back.pop(); nav(); } };
+  const fwd = () => { if (st.fwd.length) { st.back.push(st.node); st.node = st.fwd.pop(); nav(); } };
+  const bBack = tbtn("back", "Back", back, true), bFwd = tbtn("forward", "Forward", fwd, true), bUp = tbtn("up", "Up", up);
+  sepb(); for (const [k, l] of [["cut", "Cut"], ["copy", "Copy"], ["paste", "Paste"]]) tbtn(k, l, () => {}).classList.add("dis");
+  sepb(); tbtn("undo", "Undo", () => {}).classList.add("dis");
+  sepb(); tbtn("del", "Delete", () => {}).classList.add("dis");
+  tbtn("props", "Properties", () => { const it = list?.selected(); if (it?.kind === "game") showProps(it.g); else showFolderProps(st.node); });
+  sepb(); tbtn("views", "Views", (e, b) => { const r = b.getBoundingClientRect(); openMenu(viewItems(), r.left, r.bottom); }, true);
+  const viewItems = () => VIEWS.map(([v, l]) => ({ label: l, radio: st.view === v, action: () => setView(v) }));
+  const setView = (v) => { st.view = v; store.set("view", v); render(); };
+  const describe = (it) => {
+    const n = st.node;
+    let h = `${img(nodeIcon(n))}<h1>${esc(nodeName(n))}</h1><div class="wvline"></div>`;
+    if (!it && n.type === "game") {
+      const g = n.g;
+      h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+    } else if (!it) {
+      if (n.type === "coll") h += `${gamesOf(n.c).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
+      h += "Select an item to view its description.";
+    } else if (it.kind === "file") {
+      h += `<b>${esc(it.name)}</b>${esc(ftype(it.ext).type)}${it.src === "x" ? "<br>Size: " + fmtSize(it.size) : ""}`;
+      if (fileKind(it) === "image") h += `<img class="art" src="${esc(fileUrl(it))}" alt="">`;
+    } else if (it.kind === "action") {
+      h += `<b>${esc(it.name)}</b>${esc(it.desc || "")}`;
+    } else if (it.kind === "game") {
+      const g = it.g;
+      h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      if (g.c !== "own") h += `<img class="art" src="/img?id=${encodeURIComponent(g.id)}" alt="" onerror="this.remove()">`;
+      h += `<div class="desc"></div>`;
+      api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
+        const d = $(".desc", wv);
+        if (d && list?.selected() === it && info.notes) d.textContent = info.notes.length > 420 ? info.notes.slice(0, 420).replace(/\s+\S*$/, "") + "..." : info.notes;
+      }).catch(() => {});
+    } else if (it.kind === "applet") {
+      h += `<b>${esc(it.name)}</b>${esc(it.desc)}`;
+    } else if (it.node.type === "coll") {
+      const c = it.node.c, tot = ALL.filter((g) => g.c === c).length, inst = ALL.filter((g) => g.c === c && g.i).length;
+      const deg = tot ? Math.max(inst ? 3 : 0, Math.round(inst / tot * 360)) : 0;
+      h += `<b>${esc(nodeName(it.node))}</b>${it.node.parent?.type === "mycomputer" ? (c === "own" ? "CD-ROM Disc" : "Local Disk") : "File Folder"}
+        <div class="pie"><div class="side"></div><div class="top" style="background:conic-gradient(#0000ff 0 ${deg}deg,#ff00ff ${deg}deg 360deg)"></div></div>
+        <div class="legend"><span style="background:#0000ff"></span>Installed: ${inst.toLocaleString()}</div>
+        <div class="legend"><span style="background:#ff00ff"></span>Not installed: ${(tot - inst).toLocaleString()}</div>
+        Capacity: ${tot.toLocaleString()} games`;
+    } else {
+      h += `<b>${esc(itemName(it))}</b>${it.node.type === "control" ? "System Folder" : "File Folder"}`;
+    }
+    wv.innerHTML = h;
+  };
+  const fitWeb = () => wv.classList.toggle("hidden", !st.web || W.el.offsetWidth < 540);
+  const openItem = (it) => (it.kind === "folder" ? go(it.node) : it.kind === "applet" || it.kind === "action" ? it.open()
+    : it.kind === "file" ? openFile(it, items) : it.binned ? showProps(it.g) : openGame(it.g));
+  const render = () => {
+    if (st.node.type === "extras" && !EXTRAS.has(exKey(st.node))) {
+      const n = st.node;
+      $(".s1", W.body).textContent = "Loading...";
+      loadExtras(n).then(() => { if (st.node === n) render(); }).catch((e) => { content.innerHTML = ""; $(".s1", W.body).textContent = e.message; });
+    }
+    items = sortItems(folderItems(st.node), st.sort, st.desc);
+    W.setTitle(nodeName(st.node));
+    W.setIcon(nodeIcon(st.node, true));
+    $(".ai", W.body).innerHTML = img(nodeIcon(st.node, true), 16);
+    $(".combo .t", W.body).textContent = nodePath(st.node);
+    bBack.classList.toggle("dis", !st.back.length);
+    bFwd.classList.toggle("dis", !st.fwd.length);
+    bUp.classList.toggle("dis", !st.node.parent);
+    fitWeb();
+    $(".s1", W.body).textContent = `${items.length} object(s)`;
+    $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
+    list = renderItems(content, items, st.view, {
+      columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]] : undefined,
+      onOpen: (it) => openItem(it),
+      onSelect: (it) => {
+        describe(it);
+        $(".s1", W.body).textContent = it ? (it.kind === "game" ? `${COLL_TYPE[it.g.c]}${it.g.y ? ", " + it.g.y : ""}${it.g.r ? " - plays in " + RUNS_TEXT(it.g) : ""}`
+          : it.kind === "file" ? `${ftype(it.ext).type}${it.size != null && it.src === "x" ? ", " + fmtSize(it.size) : ""}` : itemName(it)) : `${items.length} object(s)`;
+      },
+      onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; render(); },
+      onBack: up, onRefresh: () => loadGames().then(() => refreshAll()),
+      onBackground: (ev) => openMenu([
+        { label: "&View", sub: viewItems },
+        { sep: true },
+        { label: "Arrange &Icons", sub: arrangeItems },
+        { label: "Line &Up Icons", disabled: true },
+        { sep: true },
+        { label: "R&efresh", action: render },
+        { sep: true },
+        { label: "&Paste", disabled: true }, { label: "Paste &Shortcut", disabled: true },
+        { sep: true },
+        { label: "P&roperties", action: () => showFolderProps(st.node) },
+      ], ev.clientX, ev.clientY),
+    });
+    content.scrollTop = 0;
+    content.focus();
+  };
+  const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"]]
+    .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => { st.sort = k; st.desc = false; render(); } }));
+  const openSel = () => { const it = list?.selected(); if (it) openItem(it); };
+  menuBar($(".menubar", W.body), {
+    File: () => [
+      { label: "&Open", bold: true, disabled: !list?.selected(), action: openSel },
+      { sep: true },
+      { label: "Create &Shortcut", disabled: list?.selected()?.kind !== "game", action: () => addShortcut(list.selected().g.id) },
+      { label: "P&roperties", action: () => { const it = list?.selected(); it?.kind === "game" ? showProps(it.g) : showFolderProps(st.node); } },
+      { sep: true },
+      { label: "&Close", action: () => W.close() },
+    ],
+    Edit: () => [{ label: "&Undo", disabled: true }, { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
+      { label: "&Paste", disabled: true }, { sep: true }, { label: "Select &All", disabled: true }],
+    View: () => [
+      { label: "&Toolbars", sub: () => [{ label: "&Standard Buttons", check: true, disabled: true }, { label: "&Address Bar", check: true, disabled: true }] },
+      { label: "Status &Bar", check: true, disabled: true },
+      { sep: true },
+      { label: "As &Web Page", check: st.web, action: () => { st.web = !st.web; store.set("webview", st.web); fitWeb(); } },
+      { sep: true },
+      ...viewItems(),
+      { sep: true },
+      { label: "Arrange &Icons", sub: arrangeItems },
+      { sep: true },
+      { label: "Show &Uninstalled Games", check: showAll, action: () => setShowAll(!showAll) },
+      { label: "&Refresh", action: () => loadGames().then(() => refreshAll()) },
+    ],
+    Go: () => [
+      { label: "&Back", disabled: !st.back.length, action: back },
+      { label: "&Forward", disabled: !st.fwd.length, action: fwd },
+      { label: "&Up One Level", disabled: !st.node.parent, action: up },
+      { sep: true },
+      { label: "&My Computer", action: () => go(MYCOMP) },
+      { label: "My &Games", action: () => go(ROOT) },
+      { label: "&Recently Played", action: () => go(child(ROOT, { type: "recent" })) },
+    ],
+    Favorites: favoritesMenu,
+    Help: () => [{ label: "&About Windows 98", action: showAbout }],
+  });
+  W.refresh = (what) => { if (what !== "recent" || st.node.type === "recent") render(); };
+  OPEN_FOLDERS.add(W);
+  W.onClose = () => OPEN_FOLDERS.delete(W);
+  new ResizeObserver(fitWeb).observe(W.el);
+  render();
+  describe(null);
+  return W;
+}
+function refreshAll(what) { for (const w of OPEN_FOLDERS) w.refresh(what); if (what !== "recent") renderDesktop(); }
+
+// ------------------------------------------------------------------ Start menu
+function gameRows(list) {
+  const rows = (gs) => gs.sort((a, b) => a.t.localeCompare(b.t)).map((g) => (isExo(g)
+    ? { label: g.t, icon: "programs", sub: () => gameSubmenu(g) }
+    : { label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) }));
+  if (list.length <= 60) return rows(list);
+  const groups = {};
+  for (const g of list) {
+    const ch = g.t[0].toUpperCase();
+    (groups[ch >= "A" && ch <= "Z" ? ch : "#"] ||= []).push(g);
+  }
+  return [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((k) => groups[k]).map((k) => ({ label: k, icon: "programs", sub: () => rows(groups[k]) }));
+}
+function favoritesMenu() {
+  const s = store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean);
+  return s.length ? s.map((g) => ({ label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) })) : [{ label: "(Empty)", disabled: true }];
+}
+function startItems() {
+  return [
+    { label: "Windows Update", icon: "update", action: showUpdate },
+    { sep: true },
+    { label: "&Programs", icon: "programs", sub: () => [
+      ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
+      { label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") },
+      { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT) },
+    ] },
+    { label: "F&avorites", icon: "favorites", sub: favoritesMenu },
+    { label: "&Documents", icon: "documents", sub: () => {
+      const r = RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).slice(0, 15);
+      return [{ label: "My Games", icon: "folder", action: () => openFolder(ROOT) }, { sep: true },
+        ...r.map((g) => ({ label: g.t, icon: COLL_ICON[g.c], action: () => launch(g.id) }))];
+    } },
+    { label: "&Settings", icon: "settings", sub: () => [
+      { label: "&Control Panel", icon: "control", action: () => openFolder(child(MYCOMP, { type: "control" })) },
+      { label: "&Display", icon: "display", action: () => showDisplay() },
+    ] },
+    { label: "&Find", icon: "find", sub: () => [{ label: "&Files or Folders...", icon: "find", action: openFind }] },
+    { label: "&Help", icon: "help", action: showAbout },
+    { label: "&Run...", icon: "run", action: showRun },
+    { sep: true },
+    { label: "&Log Off...", icon: "logoff", action: showLogOff },
+    { label: "Sh&ut Down...", icon: "shutdown", action: showShutdown },
+  ];
+}
+function toggleStart() {
+  const sb = $("#start");
+  if (sb.classList.contains("pressed")) { closeMenus(); return; }
+  closeMenus();
+  sb.classList.add("pressed");
+  const m = openMenu(startItems(), 2, 0, { start: true, onClose: () => sb.classList.remove("pressed") });
+  m.style.top = (innerHeight - 27 - m.offsetHeight) + "px";
+  m.classList.add("up");
+}
+
+// ------------------------------------------------------------------ dialogs
+function dialog(title, html, buttons, { w = 360, icon, modal = true, dither = false } = {}) {
+  let dim = null;
+  if (dither) { dim = el("div", "dither"); dim.style.zIndex = ++zTop; $("#windows").appendChild(dim); }
+  const W = createWindow({ title, icon, w, h: 100, dialog: true, resizable: false, modal });
+  W.body.innerHTML = `${html}<div class="btnrow"></div>`;
+  buttons.forEach(([label, fn, def]) => {
+    const b = el("button", "btn" + (def ? " default" : ""), `<span>${label.replace(/&(.)/, "<u>$1</u>")}</span>`);
+    if (fn === false) b.disabled = true;
+    b.onclick = () => { if (fn?.(W) !== false) W.close(); };
+    $(".btnrow", W.body).appendChild(b);
+    if (def) setTimeout(() => b.focus(), 0);
+  });
+  W.onClose = () => dim?.remove();
+  centre(W);
+  W.el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") W.close();
+    if (e.key === "Enter" && e.target.tagName !== "BUTTON") $(".btn.default", W.body)?.click();
+  });
+  return W;
+}
+function msgBox(title, text, kind = "info", buttons = [["OK", null, true]]) {
+  sound(kind === "info" ? "ding" : "chord");
+  return dialog(title, `<div class="msg">${img(kind, 32)}<div class="t">${text}</div></div>`, buttons, { w: 400 });
+}
+function tabbed(W, names, pages) {
+  const tabs = el("div", "tabs");
+  const page = el("div", "tabpage");
+  const show = (i) => {
+    $$(".tab", tabs).forEach((x, j) => x.classList.toggle("on", i === j));
+    page.leave?.(); page.leave = null;
+    page.innerHTML = "";
+    pages[i](page);
+  };
+  const prev = W.onClose;
+  W.onClose = () => { page.leave?.(); prev?.(); };
+  names.forEach((n, i) => {
+    const t = el("div", "tab", esc(n));
+    t.onmousedown = (e) => { e.stopPropagation(); show(i); };
+    tabs.appendChild(t);
+  });
+  W.body.prepend(tabs, page);
+  show(0);
+}
+
+function showProps(g) {
+  const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
+  $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
+  tabbed(W, ["General", "Description", ...(isExo(g) ? ["Rust-DOS"] : [])], [
+    (p) => {
+      p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(COLL_ICON[g.c])}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
+        <div class="etched" style="margin:14px 0"></div>
+        <div class="kv"><div>Type:</div><div>${COLL_TYPE[g.c]}</div><div>Location:</div><div>C:\\My Games\\${esc(COLL_NAME[g.c])}</div>
+          <div>Year:</div><div>${esc(g.y || "Unknown")}</div><div>Developer:</div><div>${esc(g.d || "Unknown")}</div>
+          <div>Publisher:</div><div>${esc(g.p || "Unknown")}</div></div>
+        <div class="etched" style="margin:14px 0"></div>
+        <div class="kv"><div>Genre:</div><div>${esc(g.g)}</div><div>Installed:</div><div>${g.i ? "Yes" : "No (right-click > Install)"}</div>
+          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}</div>`;
+    },
+    (p) => {
+      p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(COLL_ICON[g.c])}</div>
+        <div class="field notes" style="height:250px;flex:1;overflow:auto;white-space:pre-wrap;user-select:text;padding:4px">Loading...</div></div>`;
+      api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
+        $(".notes", p).textContent = info.notes || "(No description.)";
+        if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
+      }).catch((e) => { $(".notes", p).textContent = e.message; });
+    },
+    ...(isExo(g) ? [rustTab(g, W)] : []),
+  ]);
+  centre(W);
+}
+function showFolderProps(n) {
+  const list = folderItems(n);
+  const W = dialog(`${nodeName(n)} Properties`, "", [["OK", null, true], ["Cancel"], ["&Apply", false]], { w: 360 });
+  tabbed(W, ["General"], [(p) => {
+    p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(nodeIcon(n))}<input class="field" style="flex:1" value="${esc(nodeName(n))}" readonly></div>
+      <div class="etched" style="margin:14px 0"></div>
+      <div class="kv"><div>Type:</div><div>${n.type === "mycomputer" || n.type === "control" ? "System Folder" : "File Folder"}</div><div>Location:</div><div>${esc(nodePath(n))}</div>
+      <div>Contains:</div><div>${list.filter((i) => i.kind === "game").length} games, ${list.filter((i) => i.kind !== "game").length} folders</div></div>`;
+  }]);
+  centre(W);
+}
+function showAbout() {
+  const counts = allColls().map((c) => `${esc(COLL_NAME[c])}: ${ALL.filter((g) => g.c === c && g.i).length.toLocaleString()} of ${ALL.filter((g) => g.c === c).length.toLocaleString()} installed`).join("<br>");
+  dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for Rust-DOS on this PC<br><br>${counts}<br><br>Double-click a game to play it in Rust-DOS.</div></div>`,
+    [["OK", null, true]], { w: 420 });
+}
+async function showUpdate() {
+  let n = NOTICES;
+  try { n = await api("/api/notices"); } catch {}
+  const up = n.latest && n.installed && newer(n.latest, n.installed);
+  msgBox("Windows Update", `Rust-DOS ${esc(n.installed || "?")} is installed.<br>The newest release is ${esc(n.latest || "?")}.<br><br>` +
+    (up ? "Download it from github.com/dividebysandwich/rust-dos/releases." : "You have the newest version."), up ? "warn" : "info");
+}
+function showRun() {
+  const W = dialog("Run", `<div class="dlgbody"><div style="display:flex;gap:14px">${img("run")}<div style="padding-top:2px">Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.</div></div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:14px"><span><u>O</u>pen:</span><input class="field q" list="runlist" style="flex:1" spellcheck="false"></div>
+    <datalist id="runlist">${GAMES.slice(0, 3000).map((g) => `<option value="${esc(g.t)}">`).join("")}</datalist></div>`,
+    [["OK", (W) => {
+      const raw = $(".q", W.body).value.trim(), q = raw.toLowerCase();
+      if (!q) return false;
+      if (["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
+      if (q === "explorer") { openFolder(ROOT); return; }
+      if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
+      const g = GAMES.find((x) => x.t.toLowerCase() === q) || GAMES.find((x) => x.t.toLowerCase().startsWith(q)) || GAMES.find((x) => x.t.toLowerCase().includes(q));
+      if (g) launch(g.id);
+      else msgBox(raw, `Cannot find the file '${esc(raw)}' (or one of its components). Make sure the path and filename are correct and that all required libraries are available.`, "error");
+    }, true], ["Cancel"], ["&Browse...", () => { openFolder(ROOT); }]], { w: 360, modal: false });
+  W.el.style.left = "6px";
+  W.el.style.top = (innerHeight - 28 - W.el.offsetHeight - 6) + "px";
+  setTimeout(() => $(".q", W.body).focus(), 0);
+}
+function showLogOff() {
+  dialog("Log Off Windows", `<div class="msg">${img("logoff")}<div class="t">Are you sure you want to log off?</div></div>`,
+    [["&Yes", () => goodbye("logoff"), true], ["&No"]], { w: 300, dither: true });
+}
+function showShutdown() {
+  dialog("Shut Down Windows", `<div class="msg">${img("shutdown")}<div><div style="margin:8px 0 10px">What do you want the computer to do?</div>
+      <div style="display:flex;flex-direction:column;gap:7px;margin-left:8px">
+      <label><input type="radio" name="sd" value="standby"> <span>S<u>t</u>and by</span></label>
+      <label><input type="radio" name="sd" value="off" checked> <span><u>S</u>hut down</span></label>
+      <label><input type="radio" name="sd" value="restart"> <span><u>R</u>estart</span></label>
+      <label><input type="radio" name="sd" value="dos"> <span>Restart in <u>M</u>S-DOS mode</span></label></div></div></div>`,
+    [["OK", (W) => {
+      const v = $("input[name=sd]:checked", W.body).value;
+      if (v === "standby") api("/api/minimize", {}).catch(() => {});
+      else if (v === "dos") launch("rustdos");
+      else goodbye(v);
+    }, true], ["Cancel"], ["&Help", false]], { w: 340, dither: true });
+}
+function goodbye(what) {
+  closeMenus();
+  for (const w of [...WINS]) w.close();
+  const s = sound("logoff");
+  const scr = el("div", "", `<img src="${W98}shutting-down.bmp" alt="">`);
+  scr.id = "byescr";
+  setTimeout(() => document.body.appendChild(scr), 300);
+  if (what === "off") {
+    setTimeout(() => {
+      scr.innerHTML = `<img src="${W98}safe-to-turn-off.bmp" alt="">`;
+      setTimeout(() => api("/api/shutdown", {}).finally(() => window.close()), 2500);
+    }, Math.max(2600, (s.duration || 0) * 1000));
+  } else {
+    setTimeout(() => location.reload(), 2600);
+  }
+}
+
+// Display Properties: Background, Appearance, Settings (screen area)
+const WALLPAPERS = ["(None)", "Black Thatch", "Blue Rivets", "Bubbles", "Carved Stone", "Circles", "Houndstooth", "Pinstripe", "Setup", "Straw Mat", "Tiles", "Triangles", "Waves"];
+const COLORS = [["Teal", "#008080"], ["Black", "#000000"], ["Navy", "#000080"], ["Dark Gray", "#808080"], ["Maroon", "#800000"],
+  ["Green", "#008000"], ["Purple", "#800080"], ["Olive", "#808000"], ["Slate Blue", "#3a6ea5"]];
+const deskSettings = () => ({ color: "#008080", wall: "(None)", mode: "tile", ...store.get("desk", {}) });
+function wallCss(d, scale = 1) {
+  if (!d.wall || d.wall === "(None)") return "background-image:none";
+  return `background-image:url('${W98}wallpaper/${d.wall}.bmp');background-repeat:${d.mode === "tile" ? "repeat" : "no-repeat"};` +
+    `background-position:${d.mode === "tile" ? "0 0" : "center"};background-size:${d.mode === "stretch" ? "100% 100%" : scale === 1 ? "auto" : "var(--wsz)"}`;
+}
+function applyDesk() {
+  const d = deskSettings();
+  document.body.style.setProperty("--desk", d.color);
+  $("#desktop").style.cssText = wallCss(d);
+}
+function screenAreas() {
+  const pw = Math.round(screen.width * devicePixelRatio), ph = Math.round(screen.height * devicePixelRatio);
+  const out = [];
+  for (const h of [480, 600, 720, 768, 864, 900, 960, 1024, 1080, 1200, 1440, 1600, 2160]) if (h < ph - 8) out.push({ scale: ph / h, w: Math.round(pw * h / ph), h });
+  out.push({ scale: 1, w: pw, h: ph });
+  return out;
+}
+function showDisplay() {
+  const d = deskSettings();
+  const areas = screenAreas();
+  let area = areas.reduce((b, a, i) => (Math.abs(a.scale - SCALE) < Math.abs(areas[b].scale - SCALE) ? i : b), areas.length - 1);
+  let moved = false;
+  // The preview screen is 152 px wide for the whole desktop, so wallpapers shrink with it.
+  const monitor = () => `<div class="monitor"><div class="scr" style="background-color:${d.color};--wsz:${(152 / innerWidth * 100).toFixed(1)}% auto;${wallCss(d, 2).replace("background-size:auto", "")}"></div></div>`;
+  const sv = saverSettings();
+  const apply = () => {
+    store.set("desk", d); applyDesk();
+    store.set("saver", sv);
+    if (moved && Math.abs(areas[area].scale - SCALE) > 0.01) setScreenArea(areas[area]);
+  };
+  const W = dialog("Display Properties", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 404 });
+  tabbed(W, ["Background", "Screen Saver", "Appearance", "Effects", "Web", "Settings"], [
+    (p) => {
+      const draw = () => {
+        p.innerHTML = `${monitor()}<div style="display:flex;gap:10px"><div style="flex:1"><u>W</u>allpaper<br>Select an HTML Document or a picture:
+          <div class="listbox sunken" style="margin-top:4px">${WALLPAPERS.map((w) => `<div class="${w === d.wall ? "sel" : ""}">${esc(w)}</div>`).join("")}</div></div>
+          <div style="width:96px;display:flex;flex-direction:column;gap:6px;padding-top:30px"><button class="btn" disabled><span>Browse...</span></button><button class="btn" disabled><span>Pattern...</span></button>
+          <div style="margin-top:4px"><u>D</u>isplay:</div><select class="field mode"><option value="center">Center</option><option value="tile">Tile</option><option value="stretch">Stretch</option></select></div></div>`;
+        $(".mode", p).value = d.mode;
+        $(".mode", p).onchange = (e) => { d.mode = e.target.value; draw(); };
+        $$(".listbox div", p).forEach((x) => { x.onmousedown = () => { d.wall = x.textContent; draw(); }; });
+        $(".listbox .sel", p)?.scrollIntoView({ block: "nearest" });
+      };
+      draw();
+    },
+    (p) => {
+      const draw = () => {
+        p.leave?.(); p.leave = null;
+        p.innerHTML = `<div class="monitor"><div class="scr" style="background:${sv.name === "(None)" ? d.color : "#000"};overflow:hidden"></div></div>
+          <fieldset><legend><u>S</u>creen Saver</legend>
+            <div style="display:flex;gap:8px;align-items:center"><select class="field nm" style="width:170px">${Object.keys(SAVERS).map((n) => `<option>${esc(n)}</option>`).join("")}</select>
+              <button class="btn st" ${sv.name === "3D Text" ? "" : "disabled"}><span>Se<u>t</u>tings...</span></button><button class="btn pv" ${sv.name === "(None)" ? "disabled" : ""}><span>Pre<u>v</u>iew</span></button></div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><label><input type="checkbox" disabled> <span><u>P</u>assword protected</span></label>
+              <span style="margin-left:auto"><u>W</u>ait:</span><input type="number" class="field wt" min="1" max="60" style="width:46px" value="${sv.wait}"><span>minutes</span></div>
+          </fieldset>
+          <fieldset><legend>Energy saving features of monitor</legend><div style="display:flex;align-items:center;gap:10px">${img("display")}
+            <span style="flex:1">To adjust the power settings for your monitor, click Settings.</span><button class="btn" disabled><span>Setti<u>n</u>gs</span></button></div></fieldset>`;
+        $(".nm", p).value = sv.name;
+        $(".nm", p).onchange = (e) => { sv.name = e.target.value; draw(); };
+        $(".wt", p).onchange = (e) => { sv.wait = Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 10)); };
+        $(".pv", p).onclick = () => { store.set("saver", sv); startSaver(sv.name); };
+        $(".st", p).onclick = () => {
+          const D = dialog("3D Text Setup", `<div class="dlgbody">Text:<input class="field tx" style="width:100%;margin-top:4px" value="${esc(sv.text)}"></div>`,
+            [["OK", (D) => { sv.text = $(".tx", D.body).value.trim() || "Windows 98"; draw(); }, true], ["Cancel"]], { w: 300 });
+          setTimeout(() => $(".tx", D.body).select(), 0);
+        };
+        if (SAVERS[sv.name]) { const stop = SAVERS[sv.name]($(".scr", p), sv); p.leave = stop; }
+      };
+      draw();
+    },
+    (p) => {
+      const draw = () => {
+        p.innerHTML = `${monitor()}<div style="display:flex;align-items:center;gap:8px"><span><u>I</u>tem:</span><select class="field" disabled style="flex:1"><option>Desktop</option></select>
+          <span>Co<u>l</u>or:</span><select class="field col">${COLORS.map(([n, c]) => `<option value="${c}">${n}</option>`).join("")}</select></div>`;
+        $(".col", p).value = d.color;
+        $(".col", p).onchange = (e) => { d.color = e.target.value; draw(); };
+      };
+      draw();
+    },
+    (p) => { p.innerHTML = `<fieldset><legend>Visual effects</legend><label><input type="checkbox" checked disabled> <span><u>A</u>nimate windows, menus and lists</span></label></fieldset>`; },
+    (p) => { p.innerHTML = `<label><input type="checkbox" disabled> <span><u>V</u>iew my Active Desktop as a web page</span></label>`; },
+    (p) => {
+      p.innerHTML = `<div class="monitor"><div class="scr" style="background:${d.color}"></div></div>
+        <div>Display:<br>Your screen on Rust-DOS's Windows 98</div>
+        <div style="display:flex;gap:10px;margin-top:12px"><fieldset style="flex:1;margin:0"><legend><u>C</u>olors</legend><select class="field" disabled style="width:100%"><option>True Color (32 bit)</option></select></fieldset>
+        <fieldset style="flex:1;margin:0"><legend><u>S</u>creen area</legend><div style="display:flex;align-items:center;gap:6px"><span>Less</span>
+          <input type="range" class="area" min="0" max="${areas.length - 1}" value="${area}" style="flex:1;width:80px"><span>More</span></div>
+          <div class="at" style="text-align:center"></div></fieldset></div>`;
+      const txt = () => { $(".at", p).textContent = `${areas[area].w} by ${areas[area].h} pixels`; };
+      $(".area", p).oninput = (e) => { area = +e.target.value; moved = true; txt(); };
+      txt();
+    },
+  ]);
+  centre(W);
+}
+async function setScreenArea(a) {
+  document.body.innerHTML = "";
+  document.body.style.background = "#000";
+  try { await api("/api/screen", { scale: a.scale }); } catch {}
+  window.close();
+}
+
+// ------------------------------------------------------------------ Find
+function openFind() {
+  const W = createWindow({ title: "Find: All Files", icon: "find", w: 640, h: 440 });
+  W.body.innerHTML = `<div class="menubar" style="flex:none"></div>
+    <div style="display:flex;gap:10px;padding:2px 4px 6px"><div style="flex:1"><div class="tabs" style="padding-left:2px"><div class="tab on">Name &amp; Location</div><div class="tab">Date</div><div class="tab">Advanced</div></div>
+      <div class="tabpage" style="min-height:0;margin:0;padding:12px 10px">
+        <div style="display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:center">
+          <span><u>N</u>amed:</span><input class="field q" spellcheck="false">
+          <span><u>C</u>ontaining text:</span><input class="field" disabled>
+          <span><u>L</u>ook in:</span><select class="field lk"><option value="">My Games</option>${allColls().map((c) => `<option value="${c}">${esc(COLL_NAME[c])}</option>`).join("")}</select>
+          <span>Ye<u>a</u>r:</span><input class="field yr" style="width:70px"></div>
+        <label style="margin-top:10px"><input type="checkbox" class="sa" ${showAll ? "checked" : ""}> Include <u>u</u>ninstalled games</label></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding-top:28px"><button class="btn go default"><span>F<u>i</u>nd Now</span></button><button class="btn" disabled><span>Sto<u>p</u></span></button><button class="btn nw"><span>Ne<u>w</u> Search</span></button>
+        <div style="text-align:center;margin-top:12px">${img("find")}</div></div></div>
+    <div class="explorebox" style="margin:0"><div class="content"></div></div>
+    <div class="statusbar"><div class="s1"></div><div class="grip-r">o</div></div>`;
+  menuBar($(".menubar", W.body), { File: () => [{ label: "&Close", action: () => W.close() }], Edit: () => [{ label: "Select &All", disabled: true }],
+    View: () => [{ label: "&Details", radio: true }], Options: () => [{ label: "&Case Sensitive", disabled: true }], Help: () => [{ label: "&About Windows 98", action: showAbout }] });
+  const content = $(".content", W.body);
+  const st = { sort: "t", desc: false, res: [] };
+  const show = () => renderItems(content, sortItems(st.res, st.sort, st.desc), "details", {
+    columns: [["t", "Name", 260], ["in", "In Folder", 160], ["y", "Year", 50], ["d", "Developer", 170]],
+    onOpen: (it) => openGame(it.g),
+    onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; show(); },
+  });
+  const run = () => {
+    const words = $(".q", W.body).value.toLowerCase().split(/\s+/).filter(Boolean);
+    const c = $(".lk", W.body).value, y = $(".yr", W.body).value.trim();
+    const pool = $(".sa", W.body).checked ? ALL : ALL.filter((g) => g.i);
+    const hay = (g) => (g.t + " " + g.d + " " + g.p + " " + g.g).toLowerCase();
+    const found = pool.filter((g) => (!c || g.c === c) && (!y || g.y === y) && words.every((w) => hay(g).includes(w)));
+    st.res = found.slice(0, 1000).map((g) => ({ kind: "game", g }));
+    $(".s1", W.body).textContent = `${found.length} file(s) found` + (found.length > 1000 ? " (first 1000 shown)" : "");
+    show();
+  };
+  $(".go", W.body).onclick = run;
+  $(".nw", W.body).onclick = () => { $(".q", W.body).value = ""; st.res = []; $(".s1", W.body).textContent = ""; show(); };
+  for (const i of $$("input,select", W.body)) i.onkeydown = (e) => { if (e.key === "Enter") run(); };
+  show();
+  setTimeout(() => $(".q", W.body).focus(), 0);
+}
+
+// ------------------------------------------------------------------ desktop
+function addShortcut(id) {
+  const s = store.get("shortcuts", []);
+  if (!s.includes(id)) { s.push(id); store.set("shortcuts", s); renderDesktop(); }
+}
+function binShortcut(id) {
+  store.set("shortcuts", store.get("shortcuts", []).filter((x) => x !== id));
+  const p = store.get("pos", {}); delete p["g:" + id]; store.set("pos", p);
+  const b = store.get("bin", []);
+  if (!b.includes(id)) b.push(id);
+  store.set("bin", b);
+  refreshAll();
+}
+function restoreShortcut(id) {
+  store.set("bin", store.get("bin", []).filter((x) => x !== id));
+  addShortcut(id);
+  refreshAll();
+}
+function emptyBin(ids) {
+  const b = store.get("bin", []);
+  const which = ids || b;
+  if (!which.length) return;
+  msgBox("Confirm File Delete", which.length === 1 ? `Are you sure you want to delete '${esc(BY_ID[which[0]]?.t)}'?<br>(Only the shortcut. The game stays.)`
+    : `Are you sure you want to delete these ${which.length} items?<br>(Only the shortcuts. The games stay.)`, "question",
+    [["&Yes", () => { store.set("bin", b.filter((x) => !which.includes(x))); sound("recycle"); refreshAll(); }, true], ["&No"]]);
+}
+
+const GRID = { w: 75, h: 75, x: 2, y: 2 };
+function renderDesktop() {
+  const d = $("#desktop");
+  const selId = $(".dicon.sel", d)?.dataset.id;
+  d.innerHTML = "";
+  const binFull = store.get("bin", []).length > 0;
+  const icons = [
+    { id: "mycomputer", name: "My Computer", icon: "computer", open: () => openFolder(MYCOMP), props: () => showFolderProps(MYCOMP) },
+    { id: "mygames", name: "My Games", icon: "folder", open: () => openFolder(ROOT), props: () => showFolderProps(ROOT) },
+    { id: "bin", name: "Recycle Bin", icon: binFull ? "recyclefull" : "recycle", open: () => openFolder({ type: "bin" }), bin: true },
+    { id: "rustdos", name: "Rust-DOS Games List", icon: "rustdos", open: () => launch("rustdos") },
+    ...store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({
+      id: "g:" + g.id, name: g.t, icon: COLL_ICON[g.c], open: () => openGame(g), game: g,
+    })),
+  ];
+  const pos = store.get("pos", {});
+  const rows = Math.max(1, Math.floor((d.clientHeight - GRID.y) / GRID.h));
+  const taken = new Set(icons.filter((i) => pos[i.id]).map((i) => `${pos[i.id][0]},${pos[i.id][1]}`));
+  let slot = 0;
+  const nextSlot = () => {
+    for (;;) {
+      const x = GRID.x + Math.floor(slot / rows) * GRID.w, y = GRID.y + (slot % rows) * GRID.h;
+      slot++;
+      if (!taken.has(`${x},${y}`)) { taken.add(`${x},${y}`); return [x, y]; }
+    }
+  };
+  for (const ic of icons) {
+    if (!pos[ic.id]) pos[ic.id] = nextSlot();
+    const e = el("div", "dicon", `${icw(ic.icon, 32, !!ic.game)}<span class="lb"><span class="short">${esc(ic.name)}</span><span class="full">${esc(ic.name)}</span></span>`);
+    e.dataset.id = ic.id;
+    e.style.left = pos[ic.id][0] + "px"; e.style.top = pos[ic.id][1] + "px";
+    if (ic.id === selId) e.classList.add("sel", "focus");
+    const pick = () => {
+      $$(".dicon", d).forEach((x) => x.classList.remove("sel", "focus"));
+      e.classList.add("sel", "focus");
+      d.focus();
+    };
+    e.onmousedown = (ev) => {
+      ev.stopPropagation(); closeMenus(); pick();
+      if (ev.button !== 0) return;
+      const sx = ev.clientX, sy = ev.clientY, ox = parseInt(e.style.left), oy = parseInt(e.style.top);
+      let moving = false;
+      const mv = (m) => {
+        if (!moving && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return;
+        moving = true;
+        e.style.left = ox + m.clientX - sx + "px"; e.style.top = oy + m.clientY - sy + "px";
+      };
+      const up = (m) => {
+        removeEventListener("mousemove", mv); removeEventListener("mouseup", up);
+        if (!moving) return;
+        const br = $(`.dicon[data-id="bin"]`, d).getBoundingClientRect();
+        if (ic.game && m.clientX >= br.left && m.clientX <= br.right && m.clientY >= br.top && m.clientY <= br.bottom) { binShortcut(ic.game.id); return; }
+        const p = store.get("pos", {});
+        p[ic.id] = [Math.max(0, parseInt(e.style.left)), Math.max(0, parseInt(e.style.top))];
+        store.set("pos", p);
+      };
+      addEventListener("mousemove", mv); addEventListener("mouseup", up);
+    };
+    e.ondblclick = ic.open;
+    e.oncontextmenu = (ev) => {
+      ev.preventDefault(); ev.stopPropagation(); closeMenus(); pick();
+      let menu;
+      if (ic.bin) menu = [{ label: "&Open", bold: true, action: ic.open }, { label: "E&xplore", action: ic.open }, { sep: true },
+        { label: "Empty Recycle &Bin", disabled: !binFull, action: () => emptyBin() }, { sep: true }, { label: "P&roperties", disabled: true }];
+      else if (ic.game) menu = [...gameOpenItems(ic.game), { sep: true }, { label: "Cu&t", disabled: true }, { label: "&Copy", disabled: true },
+        { sep: true }, { label: "Create &Shortcut", disabled: true }, { label: "&Delete", action: () => binShortcut(ic.game.id) }, { label: "Rena&me", disabled: true },
+        { sep: true }, { label: "P&roperties", action: () => showProps(ic.game) }];
+      else menu = [{ label: "&Open", bold: true, action: ic.open }, ...(ic.props ? [{ label: "E&xplore", action: ic.open }] : []), { sep: true },
+        { label: "P&roperties", disabled: !ic.props, action: ic.props }];
+      openMenu(menu, ev.clientX, ev.clientY);
+    };
+    d.appendChild(e);
+    shortenLabel($(".short", e), ic.name);
+  }
+  store.set("pos", pos);
+  d.onmousedown = () => { $$(".dicon", d).forEach((x) => x.classList.remove("sel", "focus")); d.focus(); };
+  d.onkeydown = (ev) => {
+    const s = $(".dicon.sel", d);
+    if (!s) return;
+    const ic = icons.find((i) => i.id === s.dataset.id);
+    if (ev.key === "Enter") ic.open();
+    if (ev.key === "Delete" && ic.game) binShortcut(ic.game.id);
+  };
+  d.oncontextmenu = (ev) => {
+    ev.preventDefault();
+    openMenu([
+      { label: "Active &Desktop", sub: () => [{ label: "&View As Web Page", disabled: true }] },
+      { sep: true },
+      { label: "Arrange &Icons", sub: () => [{ label: "by &Name", action: arrangeDesktop }] },
+      { label: "Line &Up Icons", action: lineUpDesktop },
+      { sep: true },
+      { label: "R&efresh", action: () => loadGames().then(() => refreshAll()) },
+      { sep: true },
+      { label: "&Paste", disabled: true }, { label: "Paste &Shortcut", disabled: true },
+      { sep: true },
+      { label: "Ne&w", sub: () => [{ label: "&Folder", disabled: true }, { label: "&Shortcut", disabled: true }] },
+      { sep: true },
+      { label: "P&roperties", action: () => showDisplay() },
+    ], ev.clientX, ev.clientY);
+  };
+}
+// Windows 98 stops a long icon name after two lines with "..." (shown whole when selected)
+function shortenLabel(span, name) {
+  const lh = parseFloat(getComputedStyle(span).lineHeight) || 15;
+  if (span.offsetHeight <= lh * 2 + 2) return;
+  let words = name.split(" ");
+  while (words.length > 1) {
+    words.pop();
+    span.textContent = words.join(" ") + "...";
+    if (span.offsetHeight <= lh * 2 + 2) return;
+  }
+  let t = name;
+  while (t.length > 1) { t = t.slice(0, -1); span.textContent = t + "..."; if (span.offsetHeight <= lh * 2 + 2) return; }
+}
+function arrangeDesktop() { store.set("pos", {}); renderDesktop(); }
+function lineUpDesktop() {
+  const p = store.get("pos", {});
+  for (const k of Object.keys(p)) p[k] = [GRID.x + Math.round((p[k][0] - GRID.x) / GRID.w) * GRID.w, GRID.y + Math.round((p[k][1] - GRID.y) / GRID.h) * GRID.h];
+  store.set("pos", p);
+  renderDesktop();
+}
+
+// ------------------------------------------------------------------ taskbar
+function buildTaskbar() {
+  $("#start").innerHTML = `<img src="${W98}bitmaps/explorer-143.png" alt=""><span>Start</span>`;
+  $("#start").onmousedown = (e) => { e.stopPropagation(); toggleStart(); };
+  const q = $("#quick");
+  const quick = [["showdesk", "Show Desktop", () => { for (const w of WINS) if (!w.dialog && !w.el.classList.contains("min")) w.minimize(); }],
+    ["folder", "My Games", () => openFolder(ROOT)], ["rustdos", "Rust-DOS Games List", () => launch("rustdos")]];
+  for (const [icon, title, fn] of quick) {
+    const b = el("div", "qbtn", img(icon, 16));
+    b.title = title;
+    b.onmousedown = (e) => e.stopPropagation();
+    b.onclick = fn;
+    q.appendChild(b);
+  }
+  $("#tray").insertAdjacentHTML("afterbegin", img("rustdos", 16, 'id="trayrd" title="Rust-DOS"') + img("volume", 16, 'title="Volume"'));
+  $("#trayrd").onmousedown = (e) => {
+    e.stopPropagation();
+    const r = e.target.getBoundingClientRect();
+    const m = openMenu([{ label: "&Play Log", bold: true, action: () => checkNotices().then(showPlayLog) }, { label: "Windows &Update...", action: showUpdate },
+      { sep: true }, { label: "Rust-DOS &Games List", action: () => launch("rustdos") }], r.left, r.top);
+    m.style.top = (r.top - m.offsetHeight - 2) + "px";
+  };
+}
+function tick() {
+  const now = new Date();
+  const c = $("#clock");
+  c.textContent = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  c.title = now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Meta" || (e.ctrlKey && e.key === "Escape")) { e.preventDefault(); toggleStart(); }
+});
+
+// ------------------------------------------------------------------ Properties > Rust-DOS
+// Where the game plays, kept in the kit's games list (exo-kit\games.txt and friends).
+function rustTab(g, W) {
+  return (p) => {
+    p.innerHTML = "Loading...";
+    api("/api/runs?id=" + encodeURIComponent(g.id)).then((k) => {
+      const exoName = g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox";
+      const defName = k.default === "builtin" ? "Rust-DOS's built-in Windows" : "eXo's Windows 98";
+      p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div>Plays in: <b class="now">${esc(RUNS_TEXT({ ...g, r: k.runs }) || "(not installed)")}</b></div></div>
+        <div class="etched" style="margin:10px 0"></div>
+        <fieldset><legend>Start this game in</legend>
+          <label><input type="radio" name="rd" value="1" ${k.wanted ? "checked" : ""} ${k.can ? "" : "disabled"}> <span><u>R</u>ust-DOS</span></label>
+          <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
+          ${k.can ? "" : `<div class="hint">eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS.</div>`}
+        </fieldset>
+        ${g.c === "w9x" ? `<fieldset><legend>Windows in Rust-DOS</legend>
+          <select class="field win" style="width:100%"><option value="default">Default (${esc(defName)})</option>
+            <option value="builtin">Rust-DOS's built-in Windows (starts in seconds)</option><option value="win98">eXo's Windows 98 (boots it)</option></select>
+          <div style="margin-top:8px">Rust-DOS <u>s</u>ettings for this game:</div>
+          <input class="field set" style="width:100%;margin-top:3px" spellcheck="false" placeholder="e.g. win32_depth=8; fullscreen=true">
+        </fieldset>` : ""}
+        <div class="hint">Hold Shift while a game starts to play it eXo's way that time${g.c === "w9x" ? ", Ctrl for the other Windows" : ""}. Saved in exo-kit\\${esc(k.list)}.</div>`;
+      if (g.c === "w9x") { $(".win", p).value = k.windows; $(".set", p).value = k.settings; }
+      const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
+        windows: g.c === "w9x" ? $(".win", p).value : undefined, settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
+      const first = JSON.stringify(state());
+      const applyBtn = $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply");
+      const changed = () => { if (applyBtn) applyBtn.disabled = JSON.stringify(state()) === first; };
+      for (const i of $$("input,select", p)) { i.oninput = changed; i.onchange = changed; }
+      W.applyRust = async () => {
+        if (JSON.stringify(state()) === first) return;
+        try {
+          await api("/api/runs", { id: g.id, ...state() });
+          document.body.classList.add("hourglass");
+          for (let t = 0; t < 600; t++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            const s = await api("/api/runs?id=" + encodeURIComponent(g.id));
+            if (!s.busy) { if (s.error) msgBox("Rust-DOS", "Applying the games list failed:<br>" + esc(s.error), "error"); break; }
+          }
+        } catch (e) { msgBox("Rust-DOS", esc(e.message), "error"); }
+        document.body.classList.remove("hourglass");
+        await loadGames(); refreshAll();
+      };
+    }).catch((e) => { p.textContent = e.message; });
+  };
+}
+
+// ------------------------------------------------------------------ the boot logo
+// "Starting Windows 98" from eXo's IO.SYS; its bar moves by turning palette entries 236-255.
+async function showBootLogo(ms) {
+  let buf;
+  try { buf = await (await fetch(`${W98}starting.bmp`)).arrayBuffer(); } catch { return; }
+  const dv = new DataView(buf), off = dv.getUint32(10, true), w = dv.getInt32(18, true), h = dv.getInt32(22, true);
+  if (w !== 320 || h !== 400) return;
+  const pal = [];
+  for (let i = 0; i < 256; i++) pal.push([dv.getUint8(54 + i * 4 + 2), dv.getUint8(54 + i * 4 + 1), dv.getUint8(54 + i * 4)]);
+  const px = new Uint8Array(buf, off, w * h);
+  const scr = el("div", "", "<canvas width=\"320\" height=\"400\"></canvas>");
+  scr.id = "bootlogo";
+  document.body.appendChild(scr);
+  const cv = $("canvas", scr), cx = cv.getContext("2d"), im = cx.createImageData(w, h);
+  const paint = (y0) => {
+    for (let y = y0; y < h; y++) {
+      const src = (h - 1 - y) * w;
+      for (let x = 0; x < w; x++) {
+        const c = pal[px[src + x]], o = (y * w + x) * 4;
+        im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; im.data[o + 3] = 255;
+      }
+    }
+    cx.putImageData(im, 0, 0, 0, y0, w, h - y0);
+  };
+  paint(0);
+  const spin = setInterval(() => { pal.splice(236, 20, ...pal.slice(237, 256), pal[236]); paint(393); }, 50);
+  await new Promise((done) => {
+    const t = setTimeout(done, ms);
+    const skip = () => { clearTimeout(t); done(); };
+    scr.addEventListener("mousedown", skip);
+    addEventListener("keydown", skip, { once: true });
+  });
+  clearInterval(spin);
+  scr.remove();
+}
+
+// ------------------------------------------------------------------ screen savers
+// Windows 98 SE's own savers, redrawn: Flying Windows, 3D Pipes, 3D Text, Blank Screen.
+const saverSettings = () => ({ name: "(None)", wait: 10, text: "Windows 98", ...store.get("saver", {}) });
+function canvasIn(host) {
+  const cv = el("canvas");
+  cv.width = Math.max(1, host.clientWidth); cv.height = Math.max(1, host.clientHeight);
+  cv.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+  host.appendChild(cv);
+  return cv;
+}
+function loop(fn) {
+  let id = 0, on = true;
+  const step = (t) => { if (!on) return; fn(t); id = requestAnimationFrame(step); };
+  id = requestAnimationFrame(step);
+  return () => { on = false; cancelAnimationFrame(id); };
+}
+const SAVERS = {
+  "(None)": null,
+  "Blank Screen": () => () => {},
+  "Flying Windows": (host) => {
+    const cv = canvasIn(host), cx = cv.getContext("2d"), W = cv.width, H = cv.height;
+    const n = Math.max(10, Math.round(W * H / 34000)), flags = [];
+    const spawn = (f, far) => Object.assign(f, { x: (Math.random() * 2 - 1) * 1.2, y: (Math.random() * 2 - 1) * 1.2, z: far ? 4 : 0.6 + Math.random() * 3.4, ph: Math.random() * 6 });
+    for (let i = 0; i < n; i++) flags.push(spawn({}, false));
+    const COLS = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"];
+    let last = 0;
+    const stop = loop((t) => {
+      const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+      cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H);
+      flags.sort((a, b) => b.z - a.z);
+      for (const f of flags) {
+        f.z -= dt * 1.1;
+        if (f.z < 0.15) spawn(f, true);
+        const s = Math.min(W, H) * 0.035 / f.z, X = W / 2 + f.x / f.z * W / 2, Y = H / 2 + f.y / f.z * H / 2;
+        if (X < -s * 2 || X > W + s * 2 || Y < -s * 2 || Y > H + s * 2) { spawn(f, true); continue; }
+        const wave = (u) => Math.sin(t / 260 + f.ph + u * 2.4) * s * 0.12;
+        for (let q = 0; q < 4; q++) {
+          const qx = q % 2, qy = q >> 1, x0 = X - s + qx * s * 1.04, y0 = Y - s * 0.9 + qy * s * 0.94;
+          cx.fillStyle = COLS[q];
+          cx.beginPath();
+          cx.moveTo(x0, y0 + wave(qx)); cx.lineTo(x0 + s * 0.96, y0 + wave(qx + 0.96));
+          cx.lineTo(x0 + s * 0.96, y0 + s * 0.88 + wave(qx + 0.96)); cx.lineTo(x0, y0 + s * 0.88 + wave(qx));
+          cx.fill();
+        }
+      }
+    });
+    return () => { stop(); cv.remove(); };
+  },
+  "3D Pipes": (host) => {
+    const cv = canvasIn(host), cx = cv.getContext("2d"), W = cv.width, H = cv.height;
+    const NX = 16, NY = 12, NZ = 12, grid = new Set(), key = (p) => p.join(",");
+    const COLS = [[220, 30, 30], [30, 200, 30], [40, 60, 230], [230, 210, 30], [30, 200, 210], [210, 40, 210], [220, 220, 220], [230, 120, 30]];
+    const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    const f = W * 0.8;                  // the grid about fills the screen
+    const proj = (p) => { const z = p[2] + 16; return [W / 2 + (p[0] - NX / 2 + 0.5) * f / z, H / 2 + (p[1] - NY / 2 + 0.5) * f / z, f / z]; };
+    const rgb = (c, k) => `rgb(${c.map((v) => Math.max(0, Math.min(255, Math.round(v * k)))).join(",")})`;
+    let pipe = null, pipes = 0, timer = 0;
+    const clear = () => { cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H); grid.clear(); pipes = 0; };
+    const ball = (p, c) => {
+      const [x, y, s] = proj(p), r = s * 0.22;
+      const g = cx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+      g.addColorStop(0, rgb(c, 1.6)); g.addColorStop(0.5, rgb(c, 1)); g.addColorStop(1, rgb(c, 0.35));
+      cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.fill();
+    };
+    const tube = (a, b, c) => {
+      const [x0, y0, s0] = proj(a), [x1, y1, s1] = proj(b), w = (s0 + s1) / 2 * 0.3;
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+      const g = cx.createLinearGradient(x0 + nx * w / 2, y0 + ny * w / 2, x0 - nx * w / 2, y0 - ny * w / 2);
+      g.addColorStop(0, rgb(c, 0.35)); g.addColorStop(0.3, rgb(c, 1.5)); g.addColorStop(0.55, rgb(c, 1)); g.addColorStop(1, rgb(c, 0.3));
+      cx.strokeStyle = g; cx.lineWidth = w; cx.lineCap = "butt";
+      cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x1, y1); cx.stroke();
+    };
+    const newPipe = () => {
+      for (let k = 0; k < 50; k++) {
+        const p = [NX, NY, NZ].map((n) => Math.floor(Math.random() * n));
+        if (!grid.has(key(p))) { grid.add(key(p)); ball(p, COLS[pipes % COLS.length]);
+          return { p, d: DIRS[Math.floor(Math.random() * 6)], c: COLS[pipes++ % COLS.length], left: 50 + Math.floor(Math.random() * 90) }; }
+      }
+      return null;
+    };
+    clear();
+    const stop = loop((t) => {
+      if (t - timer < 45) return;
+      timer = t;
+      if (!pipe) { if (pipes >= 8) clear(); pipe = newPipe(); if (!pipe) { clear(); return; } }
+      if (--pipe.left <= 0) { ball(pipe.p, pipe.c); pipe = null; return; }
+      const ok = (d) => { const q = pipe.p.map((v, i) => v + d[i]); return q.every((v, i) => v >= 0 && v < [NX, NY, NZ][i]) && !grid.has(key(q)); };
+      let d = pipe.d;
+      if (Math.random() < 0.25 || !ok(d)) {
+        const turns = DIRS.filter((x) => x.some((v, i) => v !== 0 && pipe.d[i] === 0) && ok(x));
+        if (turns.length) { d = turns[Math.floor(Math.random() * turns.length)]; }
+        else if (!ok(d)) { pipe = null; return; }
+      }
+      const turned = d !== pipe.d;
+      const q = pipe.p.map((v, i) => v + d[i]);
+      tube(pipe.p, q, pipe.c);
+      if (turned) ball(pipe.p, pipe.c);
+      grid.add(key(q));
+      pipe.p = q; pipe.d = d;
+    });
+    return () => { stop(); cv.remove(); };
+  },
+  "3D Text": (host, opts) => {
+    const wrap = el("div", "saver3d");
+    const size = Math.max(10, host.clientWidth / 9);
+    const layers = [];
+    for (let i = 14; i >= 0; i--) layers.push(`<span style="transform:translateZ(${-i * size / 40}px);color:rgb(${70 + (14 - i) * 6},${70 + (14 - i) * 6},${90 + (14 - i) * 7})">${esc(opts.text)}</span>`);
+    wrap.innerHTML = `<div class="t3" style="font-size:${size}px">${layers.join("")}<span class="front" style="font-size:${size}px">${esc(opts.text)}</span></div>`;
+    host.appendChild(wrap);
+    const t3 = $(".t3", wrap);
+    const stop = loop((t) => { t3.style.transform = `rotateY(${Math.sin(t / 2600) * 70}deg) rotateX(${Math.sin(t / 3700) * 25}deg) rotateZ(${Math.sin(t / 5100) * 12}deg)`; });
+    return () => { stop(); wrap.remove(); };
+  },
+};
+let saverStop = null, lastInput = Date.now();
+function startSaver(name) {
+  if (saverStop || !SAVERS[name]) return;
+  closeMenus();
+  const host = el("div");
+  host.id = "saver";
+  document.body.appendChild(host);
+  const stop = SAVERS[name](host, saverSettings());
+  let x0 = null, y0 = null;
+  const end = () => {
+    stop(); host.remove(); saverStop = null; lastInput = Date.now();
+    removeEventListener("keydown", end, true); removeEventListener("mousedown", end, true); removeEventListener("mousemove", mv, true);
+  };
+  const mv = (e) => { if (x0 === null) { x0 = e.clientX; y0 = e.clientY; } else if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6) end(); };
+  setTimeout(() => { addEventListener("keydown", end, true); addEventListener("mousedown", end, true); addEventListener("mousemove", mv, true); }, 400);
+  saverStop = end;
+}
+for (const ev of ["mousemove", "mousedown", "keydown", "wheel"]) addEventListener(ev, () => { if (!saverStop) lastInput = Date.now(); }, true);
+setInterval(() => {
+  const s = saverSettings();
+  const playing = $$("video,audio").some((m) => !m.paused);
+  if (s.name !== "(None)" && !saverStop && !playing && document.visibilityState === "visible" && document.hasFocus() &&
+      Date.now() - lastInput > s.wait * 60000) startSaver(s.name);
+}, 5000);
+
+// ------------------------------------------------------------------ tray balloons
+function balloon({ title, text, icon = "info", onClick }) {
+  $("#balloon")?.remove();
+  const b = el("div", "", `<div class="bt">${img(icon, 16)}<b>${esc(title)}</b><button class="bx" title="Close">r</button></div><div class="bb">${esc(text)}</div>`);
+  b.id = "balloon";
+  document.body.appendChild(b);
+  const tray = $("#trayrd").getBoundingClientRect();
+  b.style.right = Math.max(4, innerWidth - tray.right - 14) + "px";
+  const close = () => { b.remove(); clearTimeout(t); };
+  const t = setTimeout(close, 15000);
+  b.onmousedown = (e) => e.stopPropagation();
+  b.onclick = (e) => { close(); if (!e.target.closest(".bx")) onClick?.(); };
+}
+const verNum = (v) => v.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let NOTICES = { log: [] };
+async function checkNotices() {
+  try { NOTICES = await api("/api/notices"); } catch { return; }
+  const n = NOTICES;
+  // The play log: a game that went to eXo's DOSBox instead of Rust-DOS
+  const rows = n.log.map((l) => l.split(/ {2,}/)).filter((r) => r.length >= 3);
+  const newest = rows.length ? rows[rows.length - 1][0] : "";
+  const seen = store.get("seenLog", null);
+  if (seen === null) store.set("seenLog", newest);
+  else {
+    const bad = rows.filter((r) => r[0] > seen && /eXo's way|error/.test(r[2]));
+    store.set("seenLog", newest || seen);
+    if (bad.length) {
+      const r = bad[bad.length - 1], why = r[2].replace(/: eXo's way$/, "");
+      balloon({ title: r[1], text: `Started eXo's way, not in Rust-DOS: ${why}. Click to see the play log.`, icon: "warn", onClick: showPlayLog });
+      return;
+    }
+  }
+  if (n.latest && n.installed && newer(n.latest, n.installed) && store.get("seenVer", "") !== n.latest) {
+    store.set("seenVer", n.latest);
+    balloon({ title: "Rust-DOS update", text: `Rust-DOS ${n.latest} is out. You have ${n.installed}. Click for Windows Update.`, icon: "update", onClick: showUpdate });
+  }
+}
+const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NOTICES.log.join("\n") : "(No games started yet.)");
+
+// ------------------------------------------------------------------ start up
+(async function boot() {
+  tick(); setInterval(tick, 5000);
+  setInterval(() => fetch("/api/ping").catch(() => {}), 30000);
+  buildTaskbar();
+  applyDesk();
+  const quiet = /resumed=1/.test(location.search) || /demo=/.test(location.hash);
+  try {
+    await loadGames();
+  } catch (e) {
+    document.body.classList.add("booted");
+    msgBox("Windows", "Could not load the games: " + esc(e.message), "error");
+    return;
+  }
+  if (!quiet) { await showBootLogo(3800); await new Promise((r) => setTimeout(r, 500)); }
+  setTimeout(() => {
+    document.body.classList.add("booted", "hourglass");
+    renderDesktop();
+    if (!quiet) sound("the-microsoft-sound");
+    setTimeout(() => document.body.classList.remove("hourglass"), 1500);
+    let last = Date.now();
+    addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
+    demo();
+    setTimeout(checkNotices, 4000);
+  }, quiet ? 0 : 300);
+})();
+
+// Screenshot checks: #demo=folder|mycomputer|start|find|props|display|shutdown|thumbs
+function demo() {
+  const m = location.hash.match(/demo=(\w+)/);
+  if (!m) return;
+  const d = m[1];
+  if (d === "folder") openFolder(child(ROOT, { type: "coll", c: "dos" }));
+  if (d === "mycomputer") { const W = openFolder(MYCOMP); setTimeout(() => $(".item", W.body)?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 50); }
+  if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
+  if (d === "find") openFind();
+  if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  if (d === "display") showDisplay();
+  if (d === "shutdown") showShutdown();
+  if (d === "gamefolder") openFolder(gameNode(GAMES.find((g) => g.x && g.m) || GAMES[0]));
+  if (d === "extras") { const g = GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]; openFolder(extrasNode(g)); }
+  if (d === "rustprops") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab")[2]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
+  if (d === "saver") { showDisplay(); setTimeout(() => { $$(".tab")[1]?.dispatchEvent(new MouseEvent("mousedown")); const s = $(".nm"); s.value = "3D Pipes"; s.onchange({ target: s }); }, 100); }
+  // headless screenshots throttle animation frames: run the saver on timers there
+  if (/rafshim/.test(location.hash)) window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);
+  if (d === "pipes" || d === "flying" || d === "text3d") startSaver({ pipes: "3D Pipes", flying: "Flying Windows", text3d: "3D Text" }[d]);
+  if (d === "notepad") { const g = GAMES.find((g) => g.m && g.me === ".txt"); if (g) openManual(g); }
+  if (d === "imaging" || d === "media") {
+    const g = GAMES.find((g) => g.t === "The Lost Vikings") || GAMES.find((g) => g.x);
+    const n = extrasNode(g);
+    loadExtras(n).then(() => {
+      const items = extrasItems(n), want = d === "imaging" ? "image" : "video";
+      const it = items.find((i) => i.kind === "file" && fileKind(i) === want);
+      if (it) openFile(it, items);
+    });
+  }
+  if (d === "labels") {
+    store.set("desk", { color: "#008080", wall: "Houndstooth", mode: "tile" }); applyDesk();
+    const g = GAMES.find((x) => x.t.length > 30);
+    if (g) addShortcut(g.id);
+    renderDesktop();
+  }
+  if (d === "balloon") balloon({ title: "Big Red Racing (1995)", text: "Started eXo's way, not in Rust-DOS: Shift held. Click to see the play log.", icon: "warn" });
+  if (d === "tip") { const t = $("#trayrd"), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); }
+  if (d === "startgame") {
+    toggleStart();
+    setTimeout(() => { $$(".menu.start .row")[1].onclick(); setTimeout(() => { $$(".menu")[1].querySelector(".row").onclick();
+      setTimeout(() => $$(".menu")[2].querySelector(".row").onclick(), 150); }, 150); }, 200);
+  }
+  if (d === "start") {
+    toggleStart();
+    setTimeout(() => { $$(".menu.start .row")[1].onclick(); setTimeout(() => $$(".menu")[1].querySelector(".row").onclick(), 150); }, 200);
+  }
+}
+
+// Win98-style tooltips: replace the browser's native title tooltip everywhere.
+(function () {
+  let tip = null, timer = 0, cur = null, lastX = 0, lastY = 0, shownAt = 0;
+  const hide = () => { clearTimeout(timer); timer = 0; if (tip) tip.style.display = "none"; cur = null; };
+  function show() {
+    if (!cur || !cur.isConnected) return hide();
+    const text = cur.dataset.tip;
+    if (!text) return;
+    if (!tip) { tip = document.createElement("div"); tip.id = "tip98"; document.body.appendChild(tip); }
+    tip.textContent = text;
+    tip.style.display = "block"; tip.style.left = "0px"; tip.style.top = "0px";
+    const w = tip.offsetWidth, h = tip.offsetHeight, vw = innerWidth, vh = innerHeight;
+    let x = lastX, y = lastY + 20;
+    if (y + h > vh - 2) y = lastY - h - 4;
+    if (x + w > vw - 2) x = vw - w - 2;
+    tip.style.left = Math.max(2, x) + "px"; tip.style.top = Math.max(2, y) + "px";
+    shownAt = Date.now();
+    timer = setTimeout(hide, 5000);
+  }
+  document.addEventListener("mouseover", (e) => {
+    let t = e.target.closest ? e.target.closest("[title],[data-tip]") : null;
+    if (t && t.hasAttribute("title")) { const v = t.getAttribute("title"); t.removeAttribute("title"); if (v) t.dataset.tip = v; }
+    if (t === cur) return;
+    const wasShown = tip && tip.style.display === "block";
+    hide();
+    if (!t || !t.dataset.tip) return;
+    cur = t; lastX = e.clientX; lastY = e.clientY;
+    timer = setTimeout(show, wasShown ? 50 : 500);
+  }, true);
+  document.addEventListener("mousemove", (e) => { if (cur && !(tip && tip.style.display === "block")) { lastX = e.clientX; lastY = e.clientY; } }, true);
+  for (const ev of ["mousedown", "wheel", "keydown", "blur"]) addEventListener(ev, hide, true);
+  // Keep later title changes (e.g. the clock's date) flowing into data-tip.
+  new MutationObserver((ms) => { for (const m of ms) { const t = m.target; const v = t.getAttribute("title"); if (v !== null) { t.removeAttribute("title"); t.dataset.tip = v; if (t === cur && tip && tip.style.display === "block") tip.textContent = v; } } })
+    .observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["title"] });
+})();

@@ -1,0 +1,316 @@
+/* Windows 98 SE look (Claude, 2026-12-15). Fonts, icons, bitmaps and sounds
+   come from eXo's Windows 98 SE (tools\extract_win98.py -> web\win98). */
+@font-face { font-family: "MS Sans Serif 98"; src: url(win98/ms-sans-serif-8.ttf); font-weight: 400; }
+@font-face { font-family: "MS Sans Serif 98"; src: url(win98/ms-sans-serif-8-bold.ttf); font-weight: 700; }
+@font-face { font-family: "Marlett 98"; src: url(win98/marlett.ttf); }
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; user-select: none; cursor: default;
+  font: 13px/15px "MS Sans Serif 98", "Microsoft Sans Serif", sans-serif; color: #000;
+  -webkit-font-smoothing: none; text-rendering: optimizeSpeed;
+}
+body { background: #000; }
+body.booted { background: var(--desk, #008080); }
+button, input, select { font: inherit; color: inherit; }
+/* Windows 98 bitmaps stay pixel-sharp at any screen area (backgrounds too); photos stay smooth */
+*, *::before, *::after { image-rendering: pixelated; }
+.art, .thumb .art, .imgview img, video, iframe, #saver canvas { image-rendering: auto; }
+.marlett { font-family: "Marlett 98"; font-weight: normal; line-height: 1; }
+
+/* ------------------------------------------------------------ borders */
+.raised, .btn, .window, .menu {
+  background: #c0c0c0;
+  box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff;
+}
+.btn { border: 0; padding: 0 10px; min-width: 75px; height: 23px; outline: none; position: relative; }
+.btn:active:not([disabled]), .btn.pressed {
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #000, inset -2px -2px #dfdfdf, inset 2px 2px #808080;
+}
+.btn:active:not([disabled]) > *, .btn.pressed > * { position: relative; left: 1px; top: 1px; }
+.btn.default { box-shadow: inset -1px -1px #000, inset 1px 1px #000, inset -2px -2px #000, inset 2px 2px #fff, inset -3px -3px #808080, inset 3px 3px #dfdfdf; }
+.btn:focus-visible::after { content: ""; position: absolute; inset: 4px; outline: 1px dotted #000; }
+.btn[disabled] { color: #808080; text-shadow: 1px 1px #fff; }
+.sunken {
+  background: #fff;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000;
+}
+.field { background: #fff; border: 0; height: 21px; padding: 3px 4px; outline: none;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
+select.field { padding: 2px; }
+.etched { height: 2px; box-shadow: inset 0 1px #808080, inset 0 -1px #fff; margin: 8px 0; }
+fieldset { border: 0; margin: 8px 0; padding: 14px 10px 10px; position: relative;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #808080, inset 2px 2px #fff; }
+legend { position: absolute; top: -7px; left: 8px; padding: 0 2px; background: #c0c0c0; }
+label { display: inline-flex; align-items: center; gap: 4px; }
+input[type=radio], input[type=checkbox] { margin: 0 2px 0 0; accent-color: #000; }
+
+/* ------------------------------------------------------------ desktop */
+#desktop { position: absolute; inset: 0 0 28px 0; outline: none; overflow: hidden; background-position: center; }
+body:not(.booted) #desktop { visibility: hidden; }
+.dicon { position: absolute; width: 75px; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff; }
+.dicon .icw { margin: 2px 0 3px; }
+/* As Windows 98 without Active Desktop: the label sits on the desktop colour, even over a
+   wallpaper; long names stop after two lines with ..., and show whole when selected */
+.dicon .lb { max-width: 75px; word-wrap: break-word; }
+.dicon .lb > span { padding: 0 2px 1px; background: var(--desk, #008080); display: block; }
+.dicon .lb .full { display: none; }
+.dicon.sel { z-index: 1; }
+.dicon.sel .lb .short { display: none; }
+.dicon.sel .lb .full { display: block; background: #000080; }
+.dicon.sel.focus .lb .full { outline: 1px dotted #ff0; outline-offset: -1px; }
+.icw { position: relative; display: inline-block; line-height: 0; flex: none; }
+.icw .ov { position: absolute; left: 0; bottom: 0; }
+.sel > .icw::after, .sel .icw::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-conic-gradient(#000080 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+  -webkit-mask: var(--u) center / 100% 100% no-repeat;
+}
+
+/* ------------------------------------------------------------ taskbar */
+#taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 9000;
+  background: #c0c0c0; box-shadow: inset 0 1px #c0c0c0, inset 0 2px #fff;
+  display: flex; align-items: center; padding: 4px 2px 2px; gap: 2px;
+}
+body:not(.booted) #taskbar { display: none; }
+#start { min-width: 54px; height: 22px; padding: 0 4px 0 2px; display: flex; align-items: center; gap: 3px; font-weight: bold; }
+#start img { width: 16px; height: 16px; }
+.grip { width: 3px; height: 22px; flex: none; margin: 0 2px; box-shadow: inset 1px 1px #fff, inset -1px -1px #808080; }
+.tbsep { width: 2px; height: 22px; flex: none; margin: 0 1px 0 2px; box-shadow: inset 1px 0 #808080, inset -1px 0 #fff; }
+#quick { display: flex; }
+.qbtn { width: 23px; height: 22px; display: flex; align-items: center; justify-content: center; }
+.qbtn:hover { box-shadow: inset -1px -1px #808080, inset 1px 1px #fff; }
+.qbtn:active { box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+#tasks { flex: 1; display: flex; gap: 3px; overflow: hidden; height: 22px; min-width: 0; }
+.task { min-width: 0; max-width: 160px; flex: 1 1 160px; height: 22px; text-align: left;
+  display: flex; align-items: center; gap: 3px; padding: 0 4px; white-space: nowrap; }
+.task .t { overflow: hidden; text-overflow: ellipsis; }
+.task.pressed { font-weight: bold; background-image: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%); background-size: 2px 2px; }
+.task img { flex: none; }
+#tray { height: 22px; padding: 0 6px 0 4px; display: flex; align-items: center; gap: 4px; flex: none;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+#clock { padding-left: 4px; }
+
+/* ------------------------------------------------------------ windows */
+.window { position: absolute; padding: 3px; display: flex; flex-direction: column; min-width: 200px; min-height: 100px; }
+.window.max { left: -2px !important; top: -2px !important; width: calc(100% + 4px) !important; height: calc(100% - 24px) !important; }
+.window.min { display: none; }
+.titlebar { height: 18px; display: flex; align-items: center; gap: 3px; padding: 0 2px; flex: none;
+  background: linear-gradient(90deg, #808080, #c0c0c0); color: #c0c0c0; font-weight: bold; }
+.window.active .titlebar { background: linear-gradient(90deg, #000080, #1084d0); color: #fff; }
+.titlebar img { flex: none; }
+.titlebar .tt { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbtn { width: 16px; height: 14px; min-width: 0; padding: 0; flex: none; display: block; }
+.cbtn .gl { position: absolute; left: 0; top: 0; fill: #000; }
+.cbtn:active .gl { left: 1px; top: 1px; }
+.cbtn[disabled] .gl { fill: #808080; }
+.cbtn.close { margin-left: 2px; }
+.cbtn[disabled] { color: #808080; text-shadow: 1px 1px #fff; }
+.wbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.statusbar { display: flex; gap: 2px; margin-top: 2px; flex: none; }
+.statusbar > div { padding: 0 3px; height: 18px; white-space: nowrap; overflow: hidden;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; display: flex; align-items: center; gap: 3px; }
+.statusbar > div:first-child { flex: 1; }
+.statusbar .grip-r { width: 14px; box-shadow: none; font: 13px "Marlett 98"; color: #808080; padding: 0; justify-content: flex-end; align-items: flex-end; }
+/* resizing from every edge and corner, as in Windows 98 */
+.rz { position: absolute; z-index: 3; }
+.rz.n, .rz.s { left: 8px; right: 8px; height: 4px; cursor: ns-resize; }
+.rz.n { top: 0; } .rz.s { bottom: 0; }
+.rz.e, .rz.w { top: 8px; bottom: 8px; width: 4px; cursor: ew-resize; }
+.rz.e { right: 0; } .rz.w { left: 0; }
+.rz.ne, .rz.nw, .rz.se, .rz.sw { width: 12px; height: 12px; }
+.rz.nw { left: 0; top: 0; cursor: nwse-resize; } .rz.se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.rz.ne { right: 0; top: 0; cursor: nesw-resize; } .rz.sw { left: 0; bottom: 0; cursor: nesw-resize; }
+.rz.ne, .rz.nw { width: 8px; height: 4px; } .rz.ne::after, .rz.nw::after { content: ""; position: absolute; top: 0; width: 4px; height: 8px; }
+.rz.ne::after { right: 0; } .rz.nw::after { left: 0; }
+.window.max .rz { display: none; }
+.zoomrect { position: fixed; z-index: 9999; pointer-events: none;
+  background: linear-gradient(90deg, #000080, #1084d0); }
+
+/* ------------------------------------------------------------ menus */
+.menubar { display: flex; align-items: center; height: 20px; flex: 1; }
+.menubar .mi { padding: 1px 6px 2px; }
+.menubar .mi.open { box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; padding: 2px 5px 1px 7px; }
+.menu { position: absolute; z-index: 9500; padding: 3px; min-width: 140px; max-height: calc(100vh - 30px); overflow-y: auto; overflow-x: hidden;
+  animation: menuin .1s linear; }
+@keyframes menuin { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.menu.up { animation-name: menuup; }
+@keyframes menuup { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+.menu::-webkit-scrollbar { width: 0; }
+.menu .row { display: flex; align-items: center; height: 17px; padding: 0 22px 0 20px; white-space: nowrap; position: relative; }
+.menu.icons .row { height: 22px; padding-left: 3px; gap: 6px; }
+.menu .row .arr, .menu .row .chk { position: absolute; font: 13px/1 "Marlett 98"; }
+.menu .row .arr { right: 4px; }
+.menu .row .chk { left: 4px; }
+.menu .row.hi { background: #000080; color: #fff; }
+.menu .row.dis { color: #808080; text-shadow: 1px 1px #fff; }
+.menu .row.dis.hi { color: #808080; text-shadow: none; }
+.menu .row.dis img { filter: grayscale(1) opacity(.5); }
+.menu .sep { height: 2px; margin: 3px 0; box-shadow: inset 0 1px #808080, inset 0 -1px #fff; }
+.menu.start { display: flex; padding: 3px 3px 3px 24px; overflow: visible; max-height: none; }
+.menu.start .banner { position: absolute; left: 3px; top: 3px; bottom: 3px; width: 21px; background: #000080 url(win98/bitmaps/explorer-157.png) left bottom no-repeat; }
+.menu.start .rows { flex: 1; min-width: 160px; }
+.menu.start .row { height: 32px; padding: 0 22px 0 1px; gap: 7px; }
+.menu.start .row .arr { right: 6px; }
+.menu.start .sep { margin: 3px 0 3px 2px; }
+
+/* ------------------------------------------------------------ explorer */
+.coolbar { flex: none; display: flex; flex-direction: column; }
+.band { display: flex; align-items: center; min-height: 22px; padding: 1px 2px 1px 10px; position: relative;
+  box-shadow: inset 0 1px #fff, inset 0 -1px #808080; }
+.band::before { content: ""; position: absolute; left: 3px; top: 3px; bottom: 3px; width: 3px; box-shadow: inset 1px 1px #fff, inset -1px -1px #808080; }
+.band.menuband { padding-right: 40px; }
+.throbber { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 38px; background: #000; overflow: hidden; }
+.throbber div { position: absolute; left: 8px; top: 50%; width: 22px; height: 22px; margin-top: -11px; background: url(win98/bitmaps/browseui-306.png) 0 0; }
+.tbbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 50px; height: 38px; padding: 2px 4px 1px; position: relative; }
+.tbbtn .ti { width: 20px; height: 20px; background-image: url(win98/bitmaps/browseui-276.png); margin-bottom: 2px; }
+.tbbtn:not(.dis):hover { box-shadow: inset -1px -1px #808080, inset 1px 1px #fff; }
+.tbbtn:not(.dis):hover .ti { background-image: url(win98/bitmaps/browseui-277.png); }
+.tbbtn:not(.dis):active { box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; padding: 3px 3px 0 5px; }
+.tbbtn.dis { color: #808080; text-shadow: 1px 1px #fff; }
+.tbbtn.dis .ti { filter: grayscale(1) contrast(.3) brightness(1.5) drop-shadow(1px 1px 0 #fff); }
+.tbbtn .dd { position: absolute; right: 2px; top: 9px; font: 9px "Marlett 98"; }
+.tbbtn.hasdd { padding-right: 13px; }
+.tbsep2 { width: 2px; height: 34px; margin: 0 3px; flex: none; box-shadow: inset 1px 0 #808080, inset -1px 0 #fff; }
+.addr { display: flex; align-items: center; gap: 4px; flex: 1; padding-right: 2px; }
+.combo { flex: 1; height: 22px; display: flex; align-items: center; gap: 3px; padding: 2px 2px 2px 4px; white-space: nowrap; overflow: hidden; }
+.combo .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.combo .ddb { width: 16px; height: 18px; min-width: 0; padding: 0; font: 9px "Marlett 98"; display: flex; align-items: center; justify-content: center; flex: none; }
+.explorebox { flex: 1; display: flex; min-height: 0; margin-top: 2px; padding: 2px; background: #fff;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
+.content { flex: 1; overflow: auto; position: relative; outline: none; background: #fff; }
+.webview { width: 212px; flex: none; overflow: hidden auto; padding: 14px 10px 10px 12px; background: #fff;
+  font: 11px/1.35 Verdana, Tahoma, sans-serif; -webkit-font-smoothing: auto; }
+.webview h1 { font: bold 19px/1.15 Verdana, sans-serif; margin: 4px 0 6px; word-wrap: break-word; letter-spacing: -.5px; }
+.webview .wvline { height: 2px; margin: 0 0 12px; background: linear-gradient(90deg, #000080, #3a8ee6 45%, #ffd700 80%, #fff); }
+.webview b { display: block; margin-top: 2px; font-size: 12px; }
+.webview .art { display: block; margin: 10px 0; max-width: 170px; max-height: 220px; box-shadow: 2px 2px 0 #808080; image-rendering: auto; }
+.webview .desc { margin-top: 8px; color: #333; }
+.webview .pie { width: 112px; height: 70px; margin: 12px 0 8px; position: relative; }
+.webview .pie .side { position: absolute; left: 0; top: 10px; width: 112px; height: 56px; border-radius: 50%; background: #404080; box-shadow: 0 0 0 1px #000; }
+.webview .pie .top { position: absolute; left: 0; top: 0; width: 112px; height: 56px; border-radius: 50%; box-shadow: 0 0 0 1px #000; }
+.webview .legend { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.webview .legend span { width: 11px; height: 11px; border: 1px solid #000; flex: none; }
+.webview.hidden { display: none; }
+
+/* ------------------------------------------------------------ views */
+.view-large { display: flex; flex-wrap: wrap; align-content: flex-start; padding: 2px 0 0 2px; }
+.item { display: flex; align-items: center; }
+.view-large .item { width: 75px; flex-direction: column; text-align: center; margin: 2px 2px 8px; }
+.view-large .item .icw { margin: 2px 0 3px; }
+.view-large .item .lb { max-height: 30px; overflow: hidden; padding: 0 1px 1px; word-break: break-word; }
+.view-small, .view-list { display: flex; padding: 2px; }
+.view-small { flex-wrap: wrap; align-content: flex-start; }
+.view-list { flex-direction: column; flex-wrap: wrap; align-content: flex-start; height: 100%; }
+.view-small .item, .view-list .item { width: 220px; height: 18px; gap: 2px; padding-left: 2px; }
+.view-list .item .lb, .view-small .item .lb, .details .lb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px 1px; }
+.view-thumbs { display: flex; flex-wrap: wrap; align-content: flex-start; padding: 8px; gap: 10px; }
+.view-thumbs .item { width: 110px; flex-direction: column; text-align: center; }
+.view-thumbs .thumb { width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; margin-bottom: 3px;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; background: #fff; }
+.view-thumbs .thumb img.art { max-width: 96px; max-height: 96px; image-rendering: auto; }
+.view-thumbs .item .lb { max-height: 30px; overflow: hidden; word-break: break-word; padding: 0 1px 1px; }
+.item.sel .lb { background: #000080; color: #fff; }
+.content:focus .item.sel .lb, .content:focus tr.sel .lb { outline: 1px dotted #ff0; outline-offset: -1px; }
+.item.sel .thumb { box-shadow: 0 0 0 2px #000080; }
+table.details { border-collapse: collapse; min-width: 100%; table-layout: fixed; }
+table.details th { position: sticky; top: 0; z-index: 1; background: #c0c0c0; font-weight: normal; text-align: left;
+  padding: 0 5px; height: 17px; white-space: nowrap; overflow: hidden;
+  box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080; }
+table.details th:active { box-shadow: inset 1px 1px #808080, inset -1px -1px #808080; padding: 1px 4px 0 6px; }
+table.details td { padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 17px; }
+table.details td.n { padding-left: 2px; }
+table.details td.n img { vertical-align: -3px; margin-right: 2px; }
+table.details tr.sel td.n .lb { background: #000080; color: #fff; }
+.empty { padding: 6px; }
+
+/* ------------------------------------------------------------ dialogs */
+.dlgbody { padding: 10px 11px; }
+.btnrow { display: flex; justify-content: flex-end; gap: 6px; padding: 0 11px 11px; }
+.tabs { display: flex; padding: 6px 6px 0 8px; position: relative; z-index: 1; height: 26px; align-items: flex-end; }
+.tab { padding: 2px 7px 3px; margin-right: -1px; position: relative; background: #c0c0c0; height: 20px;
+  box-shadow: inset 1px 1px #fff, inset -1px 0 #000, inset -2px 0 #808080, inset 2px 2px #dfdfdf; border-radius: 3px 3px 0 0; }
+.tab.on { height: 23px; padding: 3px 9px 4px; margin: 0 -2px 0 -2px; z-index: 2; top: 1px; }
+.tabpage { margin: 0 6px 8px; padding: 14px 12px; min-height: 270px;
+  box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf; }
+.msg { display: flex; gap: 14px; align-items: flex-start; padding: 12px 14px 16px 12px; max-width: 480px; }
+.msg .t { padding-top: 9px; }
+.kv { display: grid; grid-template-columns: 96px 1fr; row-gap: 8px; align-items: start; }
+.kv > div:nth-child(odd) { white-space: nowrap; }
+.monitor { position: relative; width: 184px; height: 170px; margin: 0 auto 12px; background: url(win98/bitmaps/desk-1250.png); }
+.monitor .scr { position: absolute; left: 16px; top: 17px; width: 152px; height: 112px; background-position: center; overflow: hidden; }
+.listbox { height: 100px; overflow-y: auto; }
+.listbox div { padding: 0 3px; white-space: nowrap; height: 15px; }
+.listbox div.sel { background: #000080; color: #fff; }
+.dither { position: fixed; inset: 0; z-index: 9700;
+  background: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 2px 2px; }
+#byescr { position: fixed; inset: 0; z-index: 99999; background: #000; display: flex; align-items: center; justify-content: center; }
+#byescr img { height: 100vh; width: calc(100vh * 4 / 3); max-width: 100vw; image-rendering: pixelated; }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 24px; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: #fff; box-shadow: inset 1px 1px #808080, inset -1px -1px #fff, inset 2px 2px #000; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 21px; margin-top: -9px; background: #c0c0c0;
+  box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf; }
+
+/* ------------------------------------------------------------ scrollbars */
+::-webkit-scrollbar { width: 16px; height: 16px; }
+::-webkit-scrollbar-track { background-image: repeating-conic-gradient(#c0c0c0 0 25%, #fff 0 50%); background-size: 2px 2px; }
+::-webkit-scrollbar-thumb { background: #c0c0c0; box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff; }
+::-webkit-scrollbar-corner { background: #c0c0c0; }
+::-webkit-scrollbar-button:single-button { background: #c0c0c0 no-repeat center; display: block; height: 16px; width: 16px;
+  box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff; }
+::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='4'%3E%3Cpath d='M3 0h1v1h1v1h1v1h1v1H0V3h1V2h1V1h1z'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='4'%3E%3Cpath d='M0 0h7v1H6v1H5v1H4v1H3V3H2V2H1V1H0z'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='7'%3E%3Cpath d='M3 0h1v7H3V6H2V5H1V4H0V3h1V2h1V1h1z'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='7'%3E%3Cpath d='M0 0h1v1h1v1h1v1h1v1H3v1H2v1H1v1H0z'/%3E%3C/svg%3E"); }
+.hourglass, .hourglass * { cursor: progress !important; }
+
+/* ---- added 2026-12-15: game folders, viewers, boot logo, screen savers, balloons ---- */
+.icw .bdg { position: absolute; right: -4px; bottom: -3px; width: 16px; height: 16px; }
+.icw .bdg.s { width: 10px; height: 10px; right: -3px; bottom: -2px; }
+.hint { margin-top: 6px; color: #000; }
+fieldset label { display: flex; }
+textarea.notepad { flex: 1; resize: none; margin: 0 1px 1px; padding: 2px 3px; border: 0; outline: none; background: #fff;
+  font: 13px Consolas, "Lucida Console", monospace; white-space: pre; overflow: auto;
+  box-shadow: inset 1px 1px #808080, inset -1px -1px #fff, inset 2px 2px #000, inset -2px -2px #dfdfdf; }
+textarea.notepad.nfo { line-height: 1; }
+iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
+.imgbar { display: flex; gap: 4px; padding: 3px 2px 5px; flex: none; }
+.imgbar .btn { min-width: 0; }
+.imgview { flex: 1; min-height: 0; overflow: auto; background: #808080; display: flex; margin: 0 1px; }
+.imgview img { margin: auto; image-rendering: auto; }
+.imgview img.fit { max-width: 100%; max-height: 100%; object-fit: contain; }
+.mpscreen { flex: 1; min-height: 0; background: #000; display: flex; align-items: center; justify-content: center; margin: 0 1px; }
+.mpscreen video { max-width: 100%; max-height: 100%; }
+.mpscreen.audio { flex: none; height: 64px; gap: 10px; justify-content: flex-start; padding: 0 12px; background: #c0c0c0;
+  box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
+.mpname { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mplist { flex: 1; min-height: 0; overflow: auto; background: #fff; margin: 4px 1px 0; padding: 2px; }
+.mplist div { padding: 1px 4px; white-space: nowrap; cursor: default; }
+.mplist div.sel { background: #000080; color: #fff; }
+.mpbar { flex: none; padding: 4px 2px 2px; }
+.mpbar .seek { width: 100%; }
+.mpbtns { display: flex; gap: 1px; align-items: center; }
+.mpb { min-width: 0; width: 26px; height: 22px; padding: 0; font: 10px "Segoe UI Symbol", sans-serif; }
+.mptime { margin-left: auto; }
+#bootlogo { position: fixed; inset: 0; z-index: 100000; background: #000; display: flex; align-items: center; justify-content: center; cursor: none; }
+#bootlogo canvas { height: 100vh; width: calc(100vh * 4 / 3); max-width: 100vw; max-height: calc(100vw * 3 / 4); image-rendering: pixelated; }
+#saver { position: fixed; inset: 0; z-index: 100001; background: #000; cursor: none; overflow: hidden; }
+.saver3d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; perspective: 900px; overflow: hidden; }
+.t3 { position: relative; transform-style: preserve-3d; font-family: "Times New Roman", serif; font-weight: bold; white-space: nowrap; line-height: 1.1; }
+.t3 span { position: absolute; left: 0; top: 0; }
+.t3 .front { position: relative; display: block; transform: translateZ(1px);
+  background: linear-gradient(180deg, #ffffff, #b8c8e0 45%, #50607c 55%, #c8d8f0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#balloon { position: fixed; bottom: 38px; z-index: 100002; background: #ffffe1; border: 1px solid #000; border-radius: 7px;
+  padding: 6px 8px 9px; width: 290px; cursor: default; }
+#balloon::before, #balloon::after { content: ""; position: absolute; right: 16px; border-style: solid; }
+#balloon::before { bottom: -13px; border-width: 13px 0 0 13px; border-color: #000 transparent transparent; }
+#balloon::after { bottom: -11px; right: 17px; border-width: 11px 0 0 11px; border-color: #ffffe1 transparent transparent; }
+#balloon .bt { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+#balloon .bt b { flex: 1; }
+#balloon .bx { font: 8px "Marlett 98"; width: 15px; height: 14px; padding: 0; border: 1px solid #808080; background: #ffffe1; border-radius: 2px; }
+#balloon .bb { padding-left: 22px; }
+
+/* Win98 tooltip */
+#tip98 { position: fixed; z-index: 200000; display: none; pointer-events: none; background: #ffffe1; color: #000;
+  border: 1px solid #000; padding: 1px 3px 2px; font: 11px "MS Sans Serif 98", "MS Sans Serif", sans-serif; white-space: nowrap; }

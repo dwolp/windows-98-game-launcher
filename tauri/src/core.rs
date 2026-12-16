@@ -98,6 +98,8 @@ pub struct St {
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
     apply_queue: Mutex<Vec<String>>,
+    /// the kit's apply as it goes: collection, games done, games in all, and each finished one's summary
+    apply_prog: Mutex<(String, usize, usize, Vec<String>)>,
     files: Mutex<()>,
     watchers: AtomicUsize,
     claimed: Mutex<HashSet<u32>>,
@@ -181,6 +183,7 @@ pub fn init(home: PathBuf, readonly: bool) {
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
         apply_queue: Mutex::new(vec![]),
+        apply_prog: Mutex::new((String::new(), 0, 0, vec![])),
         files: Mutex::new(()),
         watchers: AtomicUsize::new(0),
         claimed: Mutex::new(HashSet::new()),
@@ -1073,6 +1076,7 @@ fn run_apply(c: &str) {
             return; // the one running takes it next
         }
         *a = (true, String::new());
+        *st().apply_prog.lock().unwrap() = (String::new(), 0, 0, vec![]);
     }
     std::thread::spawn(|| {
         use std::os::windows::process::CommandExt;
@@ -1086,23 +1090,81 @@ fn run_apply(c: &str) {
                 }
                 q.remove(0)
             };
-            let r = std::process::Command::new("powershell")
+            {
+                let mut pr = st().apply_prog.lock().unwrap();
+                pr.0 = next.clone();
+                pr.1 = 0;
+                pr.2 = 0;
+            }
+            let child = std::process::Command::new("powershell")
                 .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
                 .arg(kit().join("kit.ps1"))
                 .arg(apply_cmd(&next))
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
                 .creation_flags(0x0800_0000)
-                .output();
-            match r {
-                Ok(o) if o.status.success() => {}
-                Ok(o) => {
-                    let e = String::from_utf8_lossy(if o.stderr.is_empty() { &o.stdout } else { &o.stderr }).trim().to_string();
-                    let n = e.chars().count();
-                    errs.push(e.chars().skip(n.saturating_sub(600)).collect());
+                .spawn();
+            let mut child = match child {
+                Ok(c) => c,
+                Err(e) => {
+                    errs.push(e.to_string());
+                    continue;
                 }
-                Err(e) => errs.push(e.to_string()),
+            };
+            // stderr on its own thread, so neither pipe can fill up and stop the kit
+            let err_pipe = child.stderr.take();
+            let err_thread = std::thread::spawn(move || {
+                let mut s = String::new();
+                if let Some(mut p) = err_pipe {
+                    let _ = std::io::Read::read_to_string(&mut p, &mut s);
+                }
+                s
+            });
+            // "progress N/TOTAL" lines move the progress window; the rest is the kit's report
+            let mut out = vec![];
+            if let Some(p) = child.stdout.take() {
+                for line in std::io::BufRead::lines(std::io::BufReader::new(p)).map_while(Result::ok) {
+                    if let Some((d, n)) = line.strip_prefix("progress ").and_then(|x| x.split_once('/')) {
+                        let mut pr = st().apply_prog.lock().unwrap();
+                        pr.1 = d.trim().parse().unwrap_or(pr.1);
+                        pr.2 = n.trim().parse().unwrap_or(pr.2);
+                    } else if !line.trim().is_empty() {
+                        out.push(line);
+                    }
+                }
+            }
+            let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+            let err_text = err_thread.join().unwrap_or_default();
+            if ok {
+                // the kit's last line says how many games start in Rust-DOS
+                if let Some(l) = out.last() {
+                    st().apply_prog.lock().unwrap().3.push(format!("{}: {}", coll_short(&next), l.trim()));
+                }
+            } else {
+                let e = if err_text.trim().is_empty() { out.join("\n") } else { err_text };
+                let e = e.trim().to_string();
+                let n = e.chars().count();
+                errs.push(e.chars().skip(n.saturating_sub(600)).collect());
             }
         }
     });
+}
+
+fn coll_short(key: &str) -> &'static str {
+    match key {
+        "w9x" => "eXoWin9x",
+        "dos" => "eXoDOS",
+        _ => "eXoWin3x",
+    }
+}
+
+/// The progress window's question: is the kit switching games, and how far has it got?
+fn apply_status() -> Value {
+    let (busy, error) = st().apply.lock().unwrap().clone();
+    let (coll, done, total, summaries) = st().apply_prog.lock().unwrap().clone();
+    let queue: Vec<String> = st().apply_queue.lock().unwrap().iter().map(|k| coll_short(k).to_string()).collect();
+    json!({"busy": busy, "error": error, "coll": if coll.is_empty() { "" } else { coll_short(&coll) },
+           "done": done, "total": total, "queue": queue, "summaries": summaries})
 }
 
 // ------------------------------------------------------------- notices
@@ -1292,9 +1354,18 @@ fn browse(path: &str, exts: &[String]) -> Result<Value, String> {
 /// The eXo collections in a folder: the folder itself, its parent (given the eXo folder) or one below.
 fn detect_collection(path: &str) -> Vec<Value> {
     let p = PathBuf::from(pjoin(path, ""));
-    let mut cands = vec![p.clone(), p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone())];
-    if let Ok(rd) = std::fs::read_dir(&p) {
-        cands.extend(rd.flatten().map(|e| e.path()).filter(|x| x.is_dir()));
+    let up = p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone());
+    let dirs = |d: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).filter(|x| x.is_dir()).take(400).collect()).unwrap_or_default()
+    };
+    // the folder, the one it's in, and two levels below each (E:\ has E:\eXoWin9x\95-97;
+    // picking E:\eXoDOS finds E:\eXoWin3x beside it)
+    let mut cands = vec![p.clone(), up.clone()];
+    for base in if up == p { vec![p.clone()] } else { vec![p.clone(), up.clone()] } {
+        for c in dirs(&base) {
+            cands.extend(dirs(&c));
+            cands.push(c);
+        }
     }
     let mut found = vec![];
     let mut seen = HashSet::new();
@@ -1991,6 +2062,7 @@ fn get(r: &Req) -> Resp {
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
+        "/api/applystatus" => return Resp::json(200, apply_status()),
         "/api/info" => {
             let gl = games();
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };

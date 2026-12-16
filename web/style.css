@@ -409,3 +409,10 @@ textarea.field { font: inherit; height: auto; }
 
 /* hidden: Rust-DOS-only parts when there is no Rust-DOS */
 .gone { display: none !important; }
+
+/* Games Setup's progress window: Windows 98's progress bar, in navy blocks */
+.progbar { height: 18px; padding: 2px; box-sizing: border-box; background: #c0c0c0; }
+.progbar > div { height: 100%; width: 0; background: repeating-linear-gradient(90deg, #000080 0 8px, transparent 8px 10px); }
+/* Add/Remove Programs' list */
+.listbox.arlist > div { display: flex; align-items: center; gap: 4px; height: 18px; }
+.listbox.arlist img { flex: none; }

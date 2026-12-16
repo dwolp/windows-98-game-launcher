@@ -54,7 +54,7 @@ const ICO = {
   winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
-  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+  mplayerapp: "mplayer-10", gamesetup: "joy-102", addremove: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
@@ -88,7 +88,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk; APPLYING = !!data.applying;
   $("#qrust")?.classList.toggle("gone", !RUSTDOS_OK);
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
@@ -223,7 +223,9 @@ function folderItems(n) {
     case "favorites": return favGames().map((g) => ({ kind: "game", g }));
     case "played": return playedGames().map((g) => ({ kind: "game", g }));
     case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
-    case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
+    case "control": return [{ kind: "applet", name: "Add/Remove Programs", icon: "addremove", open: () => showAddRemove(),
+      desc: "Removes eXo games you've installed (with eXo's own setup), or installs a game of your own." },
+      { kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
       { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
         desc: "Tells this desktop where your eXo collections are (and Rust-DOS, if you use it), and adds games from their folders." },
@@ -1286,7 +1288,7 @@ function startItems() {
       { label: "&Control Panel", icon: "control", action: () => openFolder(child(MYCOMP, { type: "control" })) },
       { sep: true },
       // every Control Panel applet, straight from here
-      ...folderItems(child(MYCOMP, { type: "control" })).map((a) => ({ label: a.name === "System Configuration" ? "S&ystem Configuration" : "&" + a.name, icon: a.icon, action: a.open })),
+      ...folderItems(child(MYCOMP, { type: "control" })).map((a) => ({ label: a.name === "System Configuration" ? "S&ystem Configuration" : a.name === "Add/Remove Programs" ? "Add/&Remove Programs" : "&" + a.name, icon: a.icon, action: a.open })),
     ] },
     { label: "&Find", icon: "find", sub: () => [{ label: "&Files or Folders...", icon: "find", action: openFind }] },
     { label: "&Help", icon: "help", action: showAbout },
@@ -1937,7 +1939,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, KIT_OK = false, RUSTDOS_OK = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, KIT_OK = false, RUSTDOS_OK = false, APPLYING = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -1977,14 +1979,8 @@ function rustTab(g, W) {
         if (JSON.stringify(state()) === first) return;
         try {
           await api("/api/runs", { id: g.id, ...state() });
-          document.body.classList.add("hourglass");
-          for (let t = 0; t < 600; t++) {
-            await new Promise((r) => setTimeout(r, 1000));
-            const s = await api("/api/runs?id=" + encodeURIComponent(g.id));
-            if (!s.busy) { if (s.error) msgBox("Rust-DOS", "Applying the games list failed:<br>" + esc(s.error), "error"); break; }
-          }
+          await showApplyProgress();
         } catch (e) { msgBox("Rust-DOS", esc(e.message), "error"); }
-        document.body.classList.remove("hourglass");
         await loadGames(); refreshAll();
       };
     }).catch((e) => { p.textContent = e.message; });
@@ -2350,7 +2346,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     let last = Date.now();
     // after eXo's setup (install, uninstall) the app calls this
     window.onPlayFailed = (text) => { STARTED.clear(); msgBox("Rust-DOS", esc(text), "warn"); };
-    window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); };
+    window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => { refreshAll(); [...WINS].find((w) => w.addRemove)?.refresh?.(); }); };
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
     if (!quiet) openStartFolder(su.open);
@@ -2358,6 +2354,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     else if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
     if (!FIRST_RUN && !quiet && store.get("welcome", true)) setTimeout(showWelcome, 900);
+    if (APPLYING && !DEMO) setTimeout(() => showApplyProgress(), 1200);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
   }, logo ? 300 : 0);
 })();
@@ -2428,6 +2425,8 @@ function demo() {
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "firstrun") firstRunWizard();
   if (d === "welcome") showWelcome();
+  if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
+  if (d === "addremove") showAddRemove();
   if (d === "gamemenu") {    // a game's right-click menu (Play in Rust-DOS / Play eXo's Way)
     const W = openFolder(child(ROOT, { type: "coll", c: "w9x" }));
     setTimeout(() => {
@@ -2579,13 +2578,17 @@ async function showGamesSetup(tab = 0) {
       const r = await setupCall("/api/detect", { path });
       if (!r) return;
       if (!r.found.length) return msgBox("Games Setup", `There's no eXo collection (eXoDOS, eXoWin9x or eXoWin3x) in ${esc(path)}.`, "warn");
+      const used = new Set();
       for (const f of r.found) {
+        if (used.has(f.key)) continue;
         const now = info.collections.find((c) => c.key === f.key);
+        if (now.root && now.root.toLowerCase() === f.root.toLowerCase() && !now.hidden) continue;    // that one already
         const swap = now.root && now.root.toLowerCase() !== f.root.toLowerCase() ? `<br><br>It takes the place of the one in ${esc(now.root)}.` : "";
         if (!(await ask("Games Setup", `${esc(f.name)} with ${fmtN(f.games)} games is in ${esc(f.root)}. Use it?${swap}`))) continue;
         const res = await setupCall("/api/collection", { key: f.key, root: f.root });
-        if (res) redraw(res);
+        if (res) { redraw(res); used.add(f.key); }
       }
+      if (used.size) showApplyProgress();
     };
   };
   const own = (p) => {
@@ -2628,7 +2631,7 @@ async function showGamesSetup(tab = 0) {
         const path = await browseFolder(kind === "rustdos" ? "Pick the folder Rust-DOS is in (with rust-dos.exe)." : "Pick a folder.", info[kind]);
         if (!path) return;
         const r = await setupCall("/api/folder", { kind, path });
-        if (r) redraw(r);
+        if (r) { redraw(r); if (kind === "rustdos") showApplyProgress(); }
       };
     }
   };
@@ -2673,9 +2676,20 @@ async function firstRunWizard() {
       $(".rd", pg).oninput = (e) => { st.rustdos = e.target.value; };
       sync();
     } else if (step === 2) {
-      pg.innerHTML = `<p>Which eXo collections do you have? Tick each one and pick its folder: the one with the eXo folder in it.</p>` +
+      pg.innerHTML = `<div style="display:flex;gap:10px;align-items:flex-start"><p style="flex:1;margin-top:0">Which eXo collections do you have? Tick each one and pick its folder, or click Find All and pick the folder they're in.</p>${btnHtml("&Find All...", "findall")}</div>` +
         SETUP_COLLS.map(([k, n]) => `<fieldset class="sunkenset"><legend><label><input type="checkbox" class="on-${k}" ${st.colls[k].on ? "checked" : ""}> ${n}</label></legend>
           <div class="setpath"><input class="field" readonly value="${esc(st.colls[k].root)}">${btnHtml("B&rowse...", "br-" + k)}</div></fieldset>`).join("");
+      $(".findall", pg).onclick = async () => {
+        const start = SETUP_COLLS.map(([k]) => st.colls[k].root).find(Boolean) || "";
+        const path = await browseFolder("Pick the folder your eXo collections are in, such as the drive they're on.", start);
+        if (!path) return;
+        const r = await setupCall("/api/detect", { path });
+        if (!r) return;
+        if (!r.found.length) return msgBox("Windows 98 SE Setup", `There are no eXo collections in or around ${esc(path)}.`, "warn");
+        const got = new Set();
+        for (const f of r.found) if (!got.has(f.key)) { got.add(f.key); Object.assign(st.colls[f.key], { root: f.root, on: true, games: f.games }); }
+        draw();
+      };
       for (const [k, n] of SETUP_COLLS) {
         $(".on-" + k, pg).onchange = (e) => { st.colls[k].on = e.target.checked; };
         $(".br-" + k, pg).onclick = async () => {
@@ -2724,6 +2738,7 @@ async function firstRunWizard() {
       W.close();
       await afterSetupChange();
       if (store.get("welcome", true)) showWelcome();
+      showApplyProgress();
       return;
     }
     step++; draw();
@@ -2792,6 +2807,101 @@ function showWelcome() {
   centre(W);
   setTimeout(() => $(".wlclose", W.body)?.focus(), 0);
   return W;
+}
+
+// Games Setup's progress window: the eXo + Rust-DOS kit switching a collection's games to Rust-DOS
+// (its games lists decide which), which goes on in the background. Hide closes the window, not the work.
+let APPLY_W = null;
+function showApplyProgress(demo) {
+  if (APPLY_W && WINS.has(APPLY_W)) { APPLY_W.activate(); return APPLY_W.done; }
+  const W = createWindow({ title: "Games Setup", icon: "gamesetup", w: 400, h: 100, dialog: true, resizable: false });
+  APPLY_W = W;
+  W.body.innerHTML = `<div class="dlgbody"><div style="display:flex;gap:12px;align-items:flex-start">${img("gamesetup", 32)}
+      <div style="flex:1"><div class="ap1">Getting ready...</div><div class="ap2" style="margin-top:4px">&nbsp;</div></div></div>
+      <div class="progbar sunken" style="margin-top:12px"><div></div></div><div class="ap3" style="margin-top:8px;min-height:13px"></div></div>
+    <div class="btnrow">${btnHtml("&Hide", "hide default")}</div>`;
+  const open = () => WINS.has(W);
+  const prev = W.onClose; W.onClose = () => { prev?.(); if (APPLY_W === W) APPLY_W = null; };
+  $(".hide", W.body).onclick = () => W.close();
+  W.el.addEventListener("keydown", (e) => { if (e.key === "Escape" || e.key === "Enter") W.close(); });
+  centre(W);
+  setTimeout(() => $(".hide", W.body)?.focus(), 0);
+  let resolve;
+  W.done = new Promise((r) => { resolve = r; });
+  const bar = $(".progbar > div", W.body);
+  const draw = (s) => {
+    $(".ap1", W.body).textContent = `Switching the ${s.coll || "collection's"} games to Rust-DOS...`;
+    $(".ap2", W.body).textContent = s.total ? `Game ${fmtN(s.done)} of ${fmtN(s.total)}` : "Looking at the games...";
+    $(".ap3", W.body).textContent = s.queue.length ? `Then: ${s.queue.join(", ")}` : "";
+    bar.style.width = (s.total ? Math.min(100, Math.round(s.done / s.total * 100)) : 0) + "%";
+  };
+  let first = true;
+  const tick = async () => {
+    const s = demo || await api("/api/applystatus").catch(() => null);
+    if (!s) { W.close(); resolve(); return; }
+    if (s.busy) {
+      if (open()) draw(s);
+      first = false;
+      if (!demo) setTimeout(tick, 400);
+      return;
+    }
+    // nothing was running: no window
+    if (first && !s.error) { W.close(); resolve(); return; }
+    await loadGames().then(() => refreshAll()).catch(() => {});
+    if (s.error) { W.close(); msgBox("Games Setup", "Switching the games to Rust-DOS failed:<br><br>" + esc(s.error), "error"); }
+    else if (open()) {
+      sound("default");
+      $(".ap1", W.body).textContent = "Done. The kit's games lists decide which games play in Rust-DOS.";
+      $(".ap2", W.body).innerHTML = s.summaries.map(esc).join("<br>") || "&nbsp;";
+      $(".ap3", W.body).textContent = "";
+      bar.style.width = "100%";
+      $(".hide span", W.body).textContent = "OK";
+    }
+    resolve();
+  };
+  tick();
+  return W.done;
+}
+
+// Control Panel > Add/Remove Programs: Windows 98's Install/Uninstall page for the installed eXo games.
+// Add/Remove opens eXo's setup for the game (uninstall it, or change its settings); Install adds a game of your own.
+function showAddRemove() {
+  const old = [...WINS].find((w) => w.addRemove);
+  if (old) { old.activate(); return old.el; }
+  const W = dialog("Add/Remove Programs Properties", "", [["OK", null, true], ["Cancel"], ["&Apply", false]], { w: 404, icon: "addremove" });
+  W.addRemove = true;
+  let sel = -1, list = [];
+  tabbed(W, ["Install/Uninstall"], [(p) => {
+    p.innerHTML = `<div class="msg" style="padding:2px 0 0">${img("addremove", 32)}<div class="t" style="padding-top:0">To install a new game from its CD images or folder, click Install.</div></div>
+      <div class="setbtns" style="margin-top:4px">${btnHtml("&Install...", "inst")}</div>
+      <div class="etched" style="margin:10px 0"></div>
+      <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game or to change its settings, select it from the list and click Add/Remove.</div></div>
+      <div class="listbox sunken arlist" style="height:180px;margin-top:8px" tabindex="0"></div>
+      <div class="setbtns">${btnHtml("Add/&Remove...", "rem")}</div>`;
+    const box = $(".arlist", p), rem = $(".rem", p);
+    const fill = () => {
+      const keep = list[sel]?.id;
+      list = ALL.filter((g) => isExo(g) && g.i).sort((a, b) => a.t.localeCompare(b.t));
+      sel = list.findIndex((g) => g.id === keep);
+      // a name in two collections says which is which
+      const n = {};
+      for (const g of list) n[g.t] = (n[g.t] || 0) + 1;
+      const name = (g) => (n[g.t] > 1 ? `${g.t} (${COLL_NAME[g.c]})` : g.t);
+      box.innerHTML = list.length ? list.map((g, i) => `<div class="${i === sel ? "sel" : ""}" data-i="${i}">${img(gameIcon(g), 16)}<span>${esc(name(g))}</span></div>`).join("")
+        : `<div style="color:#808080">(No eXo games are installed.)</div>`;
+      rem.disabled = sel < 0;
+      $$("[data-i]", box).forEach((d) => {
+        d.onmousedown = () => { $$(".sel", box).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = +d.dataset.i; rem.disabled = false; };
+        d.ondblclick = () => rem.click();
+      });
+    };
+    W.refresh = fill;
+    fill();
+    rem.onclick = () => { if (sel >= 0) setupGame(list[sel].id); };
+    $(".inst", p).onclick = () => addGameWizard({}, () => {});
+  }]);
+  centre(W);
+  return W.el;
 }
 
 // Games Setup > Start Over: this desktop forgets its setup and runs Setup again on a fresh start

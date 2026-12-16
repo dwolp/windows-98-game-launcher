@@ -82,6 +82,8 @@ VIEWS = {
     "welcomehover": ("welcomehover", 1.0, True),
     "gamemenu":   ("gamemenu", 1.0, True),
     "displaysettings": ("displaysettings", 0.8, True),
+    "applyprogress": ("applyprogress", 1.0, True),
+    "addremove":  ("addremove", 1.0, True),
     "startover":  ("startover", 1.5, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),

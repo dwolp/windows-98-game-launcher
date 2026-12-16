@@ -76,6 +76,7 @@ VIEWS = {
     "foldersel":  ("foldersel", 1.0, True),
     "foldertree": ("foldertree", 1.5, True),
     "explorer":   ("explorer", 1.0, True),
+    "treedetails": ("treedetails", 1.5, True),
     "clouds":     ("clouds", 0.8, True),
     "clouds98":   ("clouds98", 0.8, True),
     "firstrun":   ("firstrun", 1.0, True),

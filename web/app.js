@@ -1144,6 +1144,7 @@ function openFolder(node, { explore = false } = {}) {
     bFwd.classList.toggle("dis", !st.fwd.length);
     bUp.classList.toggle("dis", !st.node.parent);
     fitWeb();
+    describe(null);   // the folder now shown, not what was selected in the last one
     $(".s1", W.body).textContent = `${items.length} object(s)`;
     $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
     list = renderItems(content, items, st.view, {
@@ -2396,6 +2397,12 @@ function demo() {
     const dk = $("#desktop"), r = dk.getBoundingClientRect();
     dk.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.left + 140, clientY: r.top + 260 }));
     dispatchEvent(new MouseEvent("mousemove", { clientX: r.left + 20, clientY: r.top + 100 }));
+  }
+  if (d === "treedetails") {   // a wide Details list beside the Folders tree stays in the window
+    store.set("view", "details");
+    const W = openFolder(MYCOMP, { explore: true });
+    store.set("view", "large");
+    setTimeout(() => $$(".ftree .tn", W.body).find((r) => r.textContent.includes("MS-DOS"))?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })), 300);
   }
   if (d === "explorer") openFolder(MYCOMP, { explore: true });
   if (d === "foldertree") openFolder(gameNode(GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]), { explore: true });

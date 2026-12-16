@@ -208,7 +208,7 @@ body:not(.booted) #taskbar { display: none; }
   background: repeating-linear-gradient(90deg, #808080 0 1px, transparent 1px 2px); }
 .ftree .el .tg { position: absolute; left: 4px; top: 5px; z-index: 1; margin: 0; }
 .fsplit { width: 4px; flex: none; cursor: ew-resize; }
-.explorebox { flex: 1; display: flex; min-height: 0; padding: 2px; background: #fff;
+.explorebox { flex: 1; display: flex; min-height: 0; min-width: 0; padding: 2px; background: #fff;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
 .content { flex: 1; overflow: auto; position: relative; outline: none; background: #fff; }
 .webview { width: 212px; flex: none; overflow: hidden auto; padding: 14px 10px 10px 12px; background: #fff;

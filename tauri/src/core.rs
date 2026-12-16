@@ -1074,6 +1074,62 @@ fn detect_collection(path: &str) -> Vec<Value> {
 }
 
 /// Set name=value in kit.ini, keeping its comments, BOM and line ends.
+/// kit.ini closeonexit= (default true): Rust-DOS closes when the game ends, not at the DOS prompt.
+/// The kit applies it to eXo games; the desktop to the games added with Games Setup.
+fn close_on_exit() -> bool {
+    let v = kit_ini().get("closeonexit").map(|v| v.to_lowercase()).unwrap_or_default();
+    !matches!(v.as_str(), "false" | "no" | "off" | "0")
+}
+
+/// EXIT at the end of a profile's [autoexec] (exit= in its [launch], when it has one), or not.
+/// Same as Set-ConfExit in the kit.
+fn set_conf_exit(file: &Path, on: bool) -> std::io::Result<()> {
+    let raw = std::fs::read(file)?;
+    let bom = raw.starts_with(b"\xef\xbb\xbf");
+    let text = String::from_utf8_lossy(if bom { &raw[3..] } else { &raw }).into_owned();
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect();
+    let section = Regex::new(r"^\s*\[(\w+)\]\s*$").unwrap();
+    let (mut launch, mut auto, mut launch_end, mut auto_end) = (None, None, lines.len(), lines.len());
+    let mut sec = String::new();
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(m) = section.captures(l) {
+            if sec == "autoexec" { auto_end = i; }
+            if sec == "launch" { launch_end = i; }
+            sec = m[1].to_lowercase();
+            if sec == "autoexec" { auto = Some(i); }
+            if sec == "launch" { launch = Some(i); }
+        }
+    }
+    let before = lines.join(nl);
+    if let Some(at) = launch {
+        let want = format!("exit={on}");
+        let exit_key = Regex::new(r"(?i)^\s*exit\s*=").unwrap();
+        match (at + 1..launch_end).filter(|&i| exit_key.is_match(&lines[i])).last() {
+            Some(i) => lines[i] = want,
+            None => lines.insert(at + 1, want),
+        }
+    } else if let Some(at) = auto {
+        let last = (at + 1..auto_end).filter(|&i| !lines[i].trim().is_empty()).last();
+        let has = last.is_some_and(|i| lines[i].trim().eq_ignore_ascii_case("exit"));
+        if on && !has {
+            lines.insert(last.unwrap_or(at) + 1, "EXIT".into());
+        }
+        if !on && has {
+            lines.remove(last.unwrap());
+        }
+    } else {
+        return Ok(());
+    }
+    let after = lines.join(nl);
+    if after != before {
+        let mut bytes = if bom { b"\xef\xbb\xbf".to_vec() } else { vec![] };
+        bytes.extend(after.as_bytes());
+        std::fs::write(file, bytes)?;
+    }
+    Ok(())
+}
+
 fn edit_kit_ini(name: &str, value: &str) -> std::io::Result<()> {
     let f = kit().join("kit.ini");
     let raw = std::fs::read(&f).unwrap_or_default();
@@ -1328,6 +1384,7 @@ fn add_game(data: &Value) -> Result<Value, String> {
         }
         write_text(&conf, &text).map_err(|e| e.to_string())?;
     }
+    let _ = set_conf_exit(&conf, close_on_exit());
     std::fs::create_dir_all(&launchers).map_err(|e| e.to_string())?;
     let rel_rd = match relpath(&rd, &launchers) {
         Some(r) => format!("%~dp0{r}"),
@@ -1918,7 +1975,7 @@ fn get(r: &Req) -> Resp {
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-                                          "stepAside": step_aside_on()}));
+                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit()}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -2056,6 +2113,10 @@ fn post(r: &Req) -> Resp {
             if !p.exists() {
                 return Resp::err(404, format!("Cannot find '{}'.", pstr(&p)));
             }
+            // A launcher that starts a Rust-DOS profile: EXIT or not, as System Configuration says
+            if let Some(conf) = gl.get(&id).and_then(own_profile) {
+                let _ = set_conf_exit(&conf, close_on_exit());
+            }
             // Like a double-click in Explorer, started in the program's own folder.
             if let Err(e) = win::shell_open(&pstr(&p), &args, &parent(&pstr(&p))) {
                 return Resp::err(500, format!("Could not start '{}': {e}", name_of(&p)));
@@ -2130,6 +2191,12 @@ fn post(r: &Req) -> Resp {
             // System Configuration's settings kept in settings.json
             if let Some(v) = data.get("stepAside").and_then(Value::as_bool) {
                 if let Err(e) = write_settings(vec![("stepAside", json!(v))]) {
+                    return Resp::err(500, e.to_string());
+                }
+            }
+            // and in the kit's kit.ini, which the kit reads when it starts an eXo game
+            if let Some(v) = data.get("closeOnExit").and_then(Value::as_bool) {
+                if let Err(e) = edit_kit_ini("closeonexit", if v { "true" } else { "false" }) {
                     return Resp::err(500, e.to_string());
                 }
             }

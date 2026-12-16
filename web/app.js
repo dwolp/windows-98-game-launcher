@@ -83,7 +83,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false; CLOSE_ON_EXIT = data.closeOnExit !== false;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -1499,7 +1499,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = true;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = true, CLOSE_ON_EXIT = true;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -1561,7 +1561,7 @@ function rustTab(g, W) {
 const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
 function showMsconfig() {
   const su = startupSettings();
-  let full = START_FULL, aside = STEP_ASIDE;
+  let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT;
   const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
   const apply = () => {
     store.set("startup", su);
@@ -1569,6 +1569,8 @@ function showMsconfig() {
       api("/api/fullscreen", { on: full, now: false }).then(() => { START_FULL = full; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
     if (aside !== STEP_ASIDE)
       api("/api/prefs", { stepAside: aside }).then(() => { STEP_ASIDE = aside; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
+    if (close !== CLOSE_ON_EXIT)
+      api("/api/prefs", { closeOnExit: close }).then(() => { CLOSE_ON_EXIT = close; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
   };
   tabbed(W, ["General", "Games"], [
     (p) => {
@@ -1604,8 +1606,13 @@ function showMsconfig() {
       p.innerHTML = `<fieldset><legend>While a game runs</legend>
           <label style="display:block"><input type="checkbox" class="aside" ${aside ? "checked" : ""}> <span><u>M</u>inimize this desktop</span></label>
           <div style="margin:6px 0 0 22px">It comes back when the game closes. This also goes for eXo's setup and for files opened with Windows (manuals, extras).
-            Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>`;
+            Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>
+        <fieldset style="margin-top:8px"><legend>When a game ends</legend>
+          <label style="display:block"><input type="checkbox" class="close" ${close ? "checked" : ""}> <span><u>C</u>lose Rust-DOS</span></label>
+          <div style="margin:6px 0 0 22px">Without it, Rust-DOS stays open at the DOS prompt. This goes for Rust-DOS games
+            (eXo's and the ones added with Games Setup) from the next time each one starts.</div></fieldset>`;
       $(".aside", p).onchange = (e) => { aside = e.target.checked; };
+      $(".close", p).onchange = (e) => { close = e.target.checked; };
     },
   ]);
   centre(W);

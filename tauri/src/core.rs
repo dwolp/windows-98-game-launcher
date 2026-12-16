@@ -638,6 +638,21 @@ fn uninstall_info(g: &Game) -> Result<(PathBuf, Option<(PathBuf, PathBuf)>), Str
     Ok((dir, save))
 }
 
+/// The bytes of the files in a folder and its folders (links into other folders aren't followed).
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            n += dir_size(&e.path());
+        } else if ft.is_file() {
+            n += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    n
+}
+
 fn uninstall(g: &Game, backup: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let (dir, save) = uninstall_info(g)?;
@@ -2152,6 +2167,14 @@ fn get(r: &Req) -> Resp {
                     "hasSave": save.as_ref().is_some_and(|(_, out)| out.is_file())})),
                 Err(e) => Resp::err(400, e),
             };
+        }
+        "/api/size" => {
+            // how much an installed eXo game takes, and what's free on its drive (Add/Remove Programs, Properties)
+            let gl = games();
+            let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
+            let Some(dir) = install_dir(g).filter(|d| !is_ours(g) && d.is_dir()) else { return Resp::err(404, "not installed") };
+            let drive: String = pstr(&dir).chars().take(2).collect();
+            return Resp::json(200, json!({"bytes": dir_size(&dir), "free": win::disk_free(&dir), "drive": drive}));
         }
         "/api/runs" => {
             let gl = games();

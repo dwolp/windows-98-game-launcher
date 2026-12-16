@@ -95,6 +95,14 @@ extern "system" {
     fn Process32FirstW(snap: Handle, pe: *mut ProcessEntry32W) -> i32;
     fn Process32NextW(snap: Handle, pe: *mut ProcessEntry32W) -> i32;
     fn GetLocalTime(st: *mut SystemTime);
+    fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+}
+
+/// Free space on the drive a folder is on (what this user may use), in bytes.
+pub fn disk_free(dir: &Path) -> Option<u64> {
+    let w = wide(&dir.to_string_lossy());
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut avail, &mut total, &mut free) } != 0).then_some(avail)
 }
 
 pub fn wide(s: &str) -> Vec<u16> {

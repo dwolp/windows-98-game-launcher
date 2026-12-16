@@ -161,6 +161,36 @@ const isExo = (g) => !OURS.includes(g.c);
 // game's saves and settings can be kept in eXoDOS\!save first (eXo's install offers them back).
 async function uninstallGame(g, done) { return uninstallGames([g], done); }
 // Several at once: one question, then a progress window as the folders go
+// Disk sizes of installed eXo games (Add/Remove Programs, Properties): each asked for once, a few at a time
+const SIZES = new Map(), SIZE_DONE = new Map(), SIZE_WAIT = [];
+let sizeBusy = 0;
+function gameSize(g) {
+  let p = SIZES.get(g.id);
+  if (!p) {
+    p = new Promise((res) => SIZE_WAIT.push([g.id, res]));
+    SIZES.set(g.id, p);
+    pumpSizes();
+  }
+  return p;
+}
+function pumpSizes() {
+  while (sizeBusy < 3 && SIZE_WAIT.length) {
+    const [id, res] = SIZE_WAIT.shift();
+    sizeBusy++;
+    api("/api/size?id=" + encodeURIComponent(id)).catch(() => null)
+      .then((r) => { sizeBusy--; SIZE_DONE.set(id, r); res(r); pumpSizes(); });
+  }
+}
+function forgetSize(id) { SIZES.delete(id); SIZE_DONE.delete(id); }
+const fmtBytes = (n) => (n >= 1024 ** 4 ? `${(n / 1024 ** 4).toFixed(2)} TB` : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 1 : 2)} GB`
+  : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(n >= 100 * 1024 ** 2 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+// what some games take together, once every size is in
+function sizeOf(gs) {
+  let n = 0;
+  for (const g of gs) { const s = SIZE_DONE.get(g.id); if (s === undefined) return null; n += s?.bytes || 0; }
+  return n;
+}
+
 async function uninstallGames(gs, done) {
   gs = gs.filter((g) => isExo(g) && g.i);
   if (!gs.length) return;
@@ -182,6 +212,7 @@ async function uninstallGames(gs, done) {
       : `Are you sure you want to remove these ${infos.length} games and all of their components?
         <div class="sunken" style="margin-top:8px;padding:3px 5px;max-height:130px;overflow:auto;background:#fff">${names}</div>
         <div style="margin-top:8px">Their folders are deleted, as eXo's uninstall does.</div>`}
+      ${sizeOf(infos.map((x) => x.g)) ? `<div style="margin-top:8px">This frees ${fmtBytes(sizeOf(infos.map((x) => x.g)))}.</div>` : ""}
       ${keep ? `<label class="wizopt"><input type="checkbox" class="bk" checked><span>${keep}</span></label>` : ""}
     </div></div>`, [["&Yes", () => {
       if (DEMO) return;      // screenshot checks never remove anything
@@ -208,7 +239,7 @@ async function runUninstalls(gs, backup) {
       $(".u2", P.body).textContent = `Game ${i + 1} of ${gs.length}`;
       $(".progbar > div", P.body).style.width = Math.round(i / gs.length * 100) + "%";
     }
-    try { await api("/api/uninstall", { id: gs[i].id, backup }); }
+    try { await api("/api/uninstall", { id: gs[i].id, backup }); forgetSize(gs[i].id); }
     catch (e) { failed.push(`${esc(gs[i].t)}: ${esc(e.message).replace(/\n/g, "<br>")}`); }
   }
   P?.close();
@@ -1300,7 +1331,7 @@ function openFolder(node, { explore = false } = {}) {
         { label: "&Organize Favorites...", action: () => go(child(ROOT, { type: "favorites" })) },
         { sep: true }, ...favoritesMenu()];
     },
-    Help: () => [{ label: "&About Windows 98", action: showAbout }],
+    Help: () => [{ label: "&Help Topics", action: () => showHelp() }, { sep: true }, { label: "&About Windows 98", action: showAbout }],
   });
   W.refresh = (what) => {
     if (what !== "recent") troot = null;    // the games or collections changed: build the tree again
@@ -1355,7 +1386,7 @@ function startItems() {
       ...folderItems(child(MYCOMP, { type: "control" })).map((a) => ({ label: a.name === "System Configuration" ? "S&ystem Configuration" : a.name === "Add/Remove Programs" ? "Add/&Remove Programs" : "&" + a.name, icon: a.icon, action: a.open })),
     ] },
     { label: "&Find", icon: "find", sub: () => [{ label: "&Files or Folders...", icon: "find", action: openFind }] },
-    { label: "&Help", icon: "help", action: showAbout },
+    { label: "&Help", icon: "help", action: () => showHelp() },
     { label: "&Run...", icon: "run", action: showRun },
     { sep: true },
     { label: "&Log Off...", icon: "logoff", action: showLogOff },
@@ -1430,7 +1461,9 @@ function showProps(g) {
           <div>Publisher:</div><div>${esc(g.p || "Unknown")}</div></div>
         <div class="etched" style="margin:14px 0"></div>
         <div class="kv"><div>Genre:</div><div>${esc(g.g)}</div><div>Installed:</div><div>${g.i ? "Yes" : "No (right-click > Install)"}</div>
+          ${g.i && isExo(g) ? `<div>Size on disk:</div><div class="psz">${SIZE_DONE.get(g.id) ? fmtBytes(SIZE_DONE.get(g.id).bytes) : "Working it out..."}</div>` : ""}
           ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}<div>Played:</div><div>${esc(playedText(g))}</div></div>`;
+      if (g.i && isExo(g)) gameSize(g).then((s) => { const e = $(".psz", p); if (e) e.textContent = s ? `${fmtBytes(s.bytes)} (${s.bytes.toLocaleString()} bytes)` : "Unknown"; });
     },
     (p) => {
       p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(gameIcon(g))}</div>
@@ -1457,7 +1490,7 @@ function showFolderProps(n) {
 }
 function showAbout() {
   const counts = allColls().map((c) => `${esc(COLL_NAME[c])}: ${ALL.filter((g) => g.c === c && g.i).length.toLocaleString()} of ${ALL.filter((g) => g.c === c).length.toLocaleString()} installed`).join("<br>");
-  dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for your old games<br><br>${counts}<br><br>Double-click a game to play it in Rust-DOS.</div></div>`,
+  dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for your old games<br><br>${counts}<br><br>Double-click a game to play it. For help, press F1.</div></div>`,
     [["OK", null, true]], { w: 420 });
 }
 async function showUpdate() {
@@ -2000,6 +2033,7 @@ function tick() {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.ctrlKey && e.key === "Escape")) { e.preventDefault(); toggleStart(); }
   if (e.key === "F11") { e.preventDefault(); toggleFullScreen(); }
+  if (e.key === "F1") { e.preventDefault(); showHelp(); }
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
@@ -2491,6 +2525,9 @@ function demo() {
   if (d === "welcome") showWelcome();
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
+  if (d === "help") showHelp("start");
+  if (d === "helpindex") { const W = showHelp("uninstall"); setTimeout(() => { $$(".tab", W.body)[1].dispatchEvent(new MouseEvent("mousedown")); const q = $(".hhq", W.body); q.value = "sav"; q.oninput(); }, 100); }
+  if (d === "helpsearch") { const W = showHelp("way"); setTimeout(() => { $$(".tab", W.body)[2].dispatchEvent(new MouseEvent("mousedown")); const q = $(".hhs", W.body); q.value = "dosbox"; $(".hhlist", W.body).click(); }, 100); }
   if (d === "uninstall") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) uninstallGame(g); }
   if (d === "uninstallmany") uninstallGames(GAMES.filter((x) => isExo(x) && x.i).slice(0, 5));
   if (d === "gamemenu") {    // a game's right-click menu (Play in Rust-DOS / Play eXo's Way)
@@ -2942,21 +2979,53 @@ function showAddRemove() {
       <div class="setbtns" style="margin-top:4px">${btnHtml("&Install...", "inst")}</div>
       <div class="etched" style="margin:10px 0"></div>
       <div class="msg" style="padding:0">${img("setupapp", 32)}<div class="t" style="padding-top:0">The following games can be automatically removed by Windows. To remove a game, select it from the list and click Add/Remove (Ctrl or Shift picks several).</div></div>
-      <div class="listbox sunken arlist" style="height:180px;margin-top:8px" tabindex="0"></div>
-      <div class="setbtns">${btnHtml("Add/&Remove...", "rem")}</div>`;
-    const box = $(".arlist", p), rem = $(".rem", p);
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px"><span><u>S</u>ort by:</span><select class="field arsort" style="width:90px"><option value="t">Name</option><option value="s">Size</option></select></div>
+      <div class="listbox sunken arlist" style="height:180px;margin-top:4px" tabindex="0"></div>
+      <div class="arinfo" style="margin-top:6px;min-height:26px"></div>
+      <div class="setbtns" style="margin-top:2px">${btnHtml("Add/&Remove...", "rem")}</div>`;
+    const box = $(".arlist", p), rem = $(".rem", p), sortSel = $(".arsort", p), infoEl = $(".arinfo", p);
+    sortSel.value = store.get("arsort", "t");
+    const sizeTxt = (g) => { const s = SIZE_DONE.get(g.id); return s === undefined ? "..." : s ? fmtBytes(s.bytes) : ""; };
+    // the total, what's free, and what the picked games take
+    const info = () => {
+      const known = list.filter((g) => SIZE_DONE.has(g.id));
+      const total = known.reduce((n, g) => n + (SIZE_DONE.get(g.id)?.bytes || 0), 0);
+      const free = {};
+      for (const g of known) { const s = SIZE_DONE.get(g.id); if (s?.free != null) free[s.drive] = s.free; }
+      const pk = [...picked].map((i) => list[i]).filter(Boolean);
+      const pkSize = sizeOf(pk);
+      const line1 = !list.length ? "" : known.length < list.length ? `Working out the sizes... (${fmtN(known.length)} of ${fmtN(list.length)})`
+        : `${fmtN(list.length)} installed game${list.length === 1 ? "" : "s"} use ${fmtBytes(total)}. ` +
+          Object.entries(free).map(([d, f]) => `${fmtBytes(f)} free on ${d}`).join(", ");
+      const line2 = pk.length > 1 ? `${fmtN(pk.length)} picked${pkSize != null ? `: ${fmtBytes(pkSize)}` : ""}.` : "";
+      infoEl.innerHTML = esc(line1) + (line2 ? "<br>" + esc(line2) : "");
+    };
+    let resort = 0;
     const fill = () => {
       const keepIds = new Set([...picked].map((i) => list[i]?.id));
       list = ALL.filter((g) => isExo(g) && g.i).sort((a, b) => a.t.localeCompare(b.t));
+      if (sortSel.value === "s") list.sort((a, b) => (SIZE_DONE.get(b.id)?.bytes ?? -1) - (SIZE_DONE.get(a.id)?.bytes ?? -1));
       picked = new Set(list.map((g, i) => (keepIds.has(g.id) ? i : -1)).filter((i) => i >= 0));
       sel = picked.size ? Math.min(...picked) : -1;
       // a name in two collections says which is which
       const n = {};
       for (const g of list) n[g.t] = (n[g.t] || 0) + 1;
       const name = (g) => (n[g.t] > 1 ? `${g.t} (${COLL_NAME[g.c]})` : g.t);
-      box.innerHTML = list.length ? list.map((g, i) => `<div class="${picked.has(i) ? "sel" : ""}" data-i="${i}">${img(gameIcon(g), 16)}<span>${esc(name(g))}</span></div>`).join("")
+      box.innerHTML = list.length ? list.map((g, i) => `<div class="${picked.has(i) ? "sel" : ""}" data-i="${i}">${img(gameIcon(g), 16)}<span class="arn">${esc(name(g))}</span><span class="arsz">${sizeTxt(g)}</span></div>`).join("")
         : `<div style="color:#808080">(No eXo games are installed.)</div>`;
       rem.disabled = !picked.size;
+      info();
+      // the sizes come in a few at a time; sorted by size, the list sorts again once they're in
+      list.forEach((g, i) => {
+        if (SIZE_DONE.has(g.id)) return;
+        gameSize(g).then(() => {
+          if (!WINS.has(W) || list[i] !== g) return;
+          const s = $(`[data-i="${i}"] .arsz`, box);
+          if (s) s.textContent = sizeTxt(g);
+          info();
+          if (sortSel.value === "s" && list.every((x) => SIZE_DONE.has(x.id))) { clearTimeout(resort); resort = setTimeout(fill, 50); }
+        });
+      });
       $$("[data-i]", box).forEach((d) => {
         d.onmousedown = (e) => {
           const i = +d.dataset.i;
@@ -2966,17 +3035,273 @@ function showAddRemove() {
           sel = i;
           $$("[data-i]", box).forEach((x) => x.classList.toggle("sel", picked.has(+x.dataset.i)));
           rem.disabled = !picked.size;
+          info();
         };
         d.ondblclick = () => rem.click();
       });
     };
     W.refresh = fill;
+    sortSel.onchange = () => { store.set("arsort", sortSel.value); picked = new Set(); anchor = -1; fill(); };
     fill();
     rem.onclick = () => { if (picked.size) uninstallGames([...picked].sort((a, b) => a - b).map((i) => list[i])); };
     $(".inst", p).onclick = () => addGameWizard({}, () => {});
   }]);
   centre(W);
   return W.el;
+}
+
+// ------------------------------------------------------------------ Windows Help
+// Start > Help (F1): Windows 98's HTML Help window, with Contents, Index and Search, about this desktop.
+// A topic: id, title t, index words kw, html; <a data-t="id"> goes to a topic, <a data-go="..."> opens a part of the desktop.
+const HELP_GO = {
+  setup: () => showGamesSetup(0), yourgames: () => showGamesSetup(1), folders: () => showGamesSetup(2), addremove: showAddRemove,
+  display: () => { const w = showDisplay(); setTimeout(() => $$(".tab", w)[5]?.dispatchEvent(new MouseEvent("mousedown")), 50); },
+  background: showDisplay, sounds: showSounds, mygames: () => openFolder(ROOT), find: openFind, welcome: showWelcome,
+  played: () => openFolder(child(ROOT, { type: "played" })), update: showUpdate,
+};
+function helpBooks() {
+  const rd = RUSTDOS_OK, go = (k, what) => `<p class="hgo"><a data-go="${k}"><img src="${W98}bitmaps/hhctrl-SHORTCUT.png" alt=""></a> <a data-go="${k}">Click here</a> to open ${what}.</p>`;
+  const steps = (...s) => `<ol>${s.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+  return [
+    { book: "Introducing Windows 98 SE", topics: [
+      { id: "start", t: "Welcome to Windows 98 SE", kw: ["welcome", "about this desktop", "eXo collections", "collections, eXo's"], html: `
+        <p>Windows 98 SE is a desktop for your old games. It shows the games of eXo's collections (eXoDOS, eXoWin3x and eXoWin9x) and the games you add yourself, the way Windows 98 would have.</p>
+        <p>The games start as eXo starts them, in eXo's DOSBox${rd ? ", or in Rust-DOS" : ""}. Nothing about the collections is changed by looking around: only installing and uninstalling a game touches its folder.</p>
+        <p>To find your way around, see:</p>
+        <ul><li><a data-t="first">Getting started</a></li><li><a data-t="find">Finding a game</a></li><li><a data-t="play">Installing and playing a game</a></li></ul>
+        ${go("welcome", "the Welcome screen")}` },
+      { id: "first", t: "Getting started", kw: ["getting started", "Setup", "adding collections", "collections, adding", "Find All"], html: `
+        <p>The first time it starts, Windows 98 SE Setup asks which eXo collections you have and where they are.</p>
+        <p><b>To add a collection later</b></p>
+        ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Collections</b> tab, click <b>Add</b>.", "Pick the collection's folder, the one with eXo in it.")}
+        ${go("setup", "Games Setup")}
+        <p class="hnote"><b>Tip</b></p><ul><li>In Setup, <b>Find All</b> looks for all three collections in one folder, such as a drive they are all on.</li>
+        <li>To hide a collection without forgetting it, select it on the Collections tab and click <b>Hide</b>.</li></ul>` },
+      { id: "rustdos", t: "eXo's way and Rust-DOS", kw: ["Rust-DOS", "eXo's way", "DOSBox", "emulators", "playing in Rust-DOS"], html: `
+        <p>eXo's way, a game starts the way eXo's own launcher starts it, mostly in eXo's DOSBox. That's always there.</p>
+        <p>Rust-DOS is another emulator. If you have it with the eXo + Rust-DOS kit, each collection can play in Rust-DOS instead, and the kit's games lists say which of its games do.</p>
+        ${rd ? `<p><b>To switch a collection between them</b></p>
+        ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Collections</b> tab, select the collection.", "Click <b>Play eXo's Way</b> or <b>Play in Rust-DOS</b>.")}
+        ${go("setup", "Games Setup")}
+        <p>To play one game the other way just once, right-click it and click <b>Play in Rust-DOS</b> or <b>Play eXo's Way</b>. A game marked with eXo's DOSBox icon plays eXo's way.</p>`
+        : `<p><b>To use Rust-DOS</b></p>
+        ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Folders</b> tab, click <b>Browse</b> beside Rust-DOS and pick its folder.")}
+        ${go("folders", "Games Setup's Folders tab")}`}
+        <p>Related topics: <a data-t="play">Installing and playing a game</a></p>` },
+    ] },
+    { book: "Playing Games", topics: [
+      { id: "find", t: "Finding a game", kw: ["finding a game", "My Games", "Start menu", "Favorites", "Recently Played", "Most Played", "searching"], html: `
+        <p>There are several ways to get to a game:</p>
+        <ul><li>Double-click <b>My Games</b> on the desktop. Each collection has its own folder.</li>
+        <li>On the <b>Start</b> menu, point to <b>Programs</b>, and then to a collection.</li>
+        <li>On the <b>Start</b> menu, point to <b>Find</b>, and then click <b>Files or Folders</b> to find a game by name.</li>
+        <li><b>Favorites</b> on the Start menu has the games you added to it. <b>Documents</b> has the ones you played lately.</li>
+        <li>In My Games, <b>Recently Played</b> and <b>Most Played</b> list what you played from this desktop, with play times.</li></ul>
+        ${go("mygames", "My Games")}
+        <p class="hnote"><b>Note</b></p><ul><li>Folders show only installed games. To see every game, click <b>Show Uninstalled Games</b> on a folder's <b>View</b> menu.</li></ul>` },
+      { id: "play", t: "Installing and playing a game", kw: ["installing a game", "playing a game", "starting a game", "Configure", "eXo's menu", "settings, a game's"], html: `
+        <p>eXo's games are zipped until you install them. Installing one runs eXo's own install, which unzips it beside the zip.</p>
+        <p><b>To install a game</b></p>
+        ${steps("Click <b>Show Uninstalled Games</b> on a folder's <b>View</b> menu.", "Double-click the game, or right-click it and click <b>Install</b>.", "Answer eXo's questions in the window that opens.")}
+        <p><b>To play a game</b></p>
+        ${steps("Double-click the game.")}
+        <p>To change a game's settings, right-click it and click <b>Configure</b>. That opens eXo's menu for it.</p>
+        <p>Related topics: <a data-t="rustdos">eXo's way and Rust-DOS</a>, <a data-t="uninstall">Uninstalling games</a></p>` },
+      { id: "own", t: "Adding your own games", kw: ["your own games", "CD Games", "PC Games", "adding a game", "CD images"], html: `
+        <p>Games that aren't in eXo's collections can be added too: from a folder with the game's CD images, or a game that is installed already.</p>
+        <p><b>To add a game</b></p>
+        ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "Click <b>Install</b>, and follow the steps.")}
+        ${go("addremove", "Add/Remove Programs")}
+        <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to change or remove.</p>` },
+    ] },
+    { book: "Removing Games", topics: [
+      { id: "uninstall", t: "Uninstalling games", kw: ["uninstalling a game", "removing a game", "saves, keeping", "!save", "deleting a game"], html: `
+        <p>Uninstalling an eXo game deletes its unzipped folder, as eXo's uninstall does. The game's zip stays, so it can be installed again.</p>
+        <p><b>To uninstall a game</b></p>
+        ${steps("Right-click the game, and then click <b>Uninstall</b>.", "Click <b>Yes</b>.")}
+        <p>For eXoDOS games you can keep the saves and settings first. They go in eXoDOS\\!save, and installing the game again offers them back.</p>
+        <p class="hnote"><b>Tip</b></p><ul><li>To remove several games at once, see <a data-t="uninstallmany">Uninstalling several games</a>.</li></ul>` },
+      { id: "uninstallmany", t: "Uninstalling several games", kw: ["uninstalling several games", "several games", "selecting games"], html: `
+        <p><b>To uninstall several games from a folder</b></p>
+        ${steps("Select the games: hold down CTRL and click each one, or drag a box around them.", "Right-click one of them, and then click <b>Uninstall</b>.", "Click <b>Yes</b>.")}
+        <p><b>To uninstall several games in Add/Remove Programs</b></p>
+        ${steps("Hold down CTRL and click each game, or click one and SHIFT+click another to pick all in between.", "Click <b>Add/Remove</b>, and then click <b>Yes</b>.")}
+        ${go("addremove", "Add/Remove Programs")}` },
+      { id: "space", t: "Seeing how much space games use", kw: ["disk space", "space, freeing", "size of a game", "free space"], html: `
+        <p>Add/Remove Programs shows how much space each installed game takes, all of them together, and what is free on the drive.</p>
+        ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "To see the biggest games first, click <b>Size</b> in the <b>Sort by</b> box.")}
+        ${go("addremove", "Add/Remove Programs")}
+        <p>A game's <b>Properties</b> shows its size on disk too.</p>` },
+    ] },
+    { book: "Changing the Desktop", topics: [
+      { id: "resolution", t: "Changing the screen resolution", kw: ["resolution", "screen size", "4:3", "16:9", "Display"], html: `
+        <p>The desktop can be shown at a fixed Windows 98 resolution, scaled to fit, with black bars around it.</p>
+        ${steps("Right-click the desktop, and then click <b>Properties</b>.", "On the <b>Settings</b> tab, pick a resolution.")}
+        ${go("display", "Display Properties")}
+        <p>To fill the screen, press F11. Press F11 again to go back to a window.</p>` },
+      { id: "look", t: "Changing the wallpaper and sounds", kw: ["wallpaper", "background", "sounds", "colors", "screen saver"], html: `
+        <p>Display Properties changes the wallpaper, the screen saver and the colors. Sounds, in Control Panel, sets what plays when.</p>
+        ${go("background", "Display Properties")}
+        ${go("sounds", "Sounds")}` },
+      { id: "startover", t: "Starting over", kw: ["starting over", "Start Over", "resetting the desktop"], html: `
+        <p>Start Over makes this desktop forget its collections and your games, and run Setup again. The games themselves stay where they are.</p>
+        ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Folders</b> tab, click <b>Start Over</b>.")}
+        ${go("folders", "Games Setup's Folders tab")}` },
+    ] },
+    { book: "Troubleshooting", topics: [
+      { id: "nostart", t: "A game doesn't start", kw: ["game doesn't start", "problems", "troubleshooting"], html: `
+        <ul><li>Check that the game is installed. An uninstalled game installs when you double-click it.</li>
+        ${rd ? "<li>Right-click the game and click <b>Play eXo's Way</b>. If it starts that way, it doesn't work in Rust-DOS yet.</li>" : ""}
+        <li>Right-click the game and click <b>Configure</b> to change eXo's settings for it.</li>
+        <li>If its collection was moved, open Games Setup and add the collection's new folder.</li></ul>
+        ${go("setup", "Games Setup")}` },
+      { id: "missing", t: "Games are missing", kw: ["games missing", "missing games", "refreshing"], html: `
+        <ul><li>Folders show only installed games. Click <b>Show Uninstalled Games</b> on a folder's <b>View</b> menu.</li>
+        <li>A hidden collection isn't shown. Open Games Setup, select it on the Collections tab, and click <b>Show</b>.</li>
+        <li>To read the games lists again, click <b>Refresh</b> on a folder's <b>View</b> menu.</li></ul>
+        ${go("setup", "Games Setup")}` },
+      ...(rd ? [{ id: "update", t: "Getting the newest Rust-DOS", kw: ["Windows Update", "updating Rust-DOS", "new version"], html: `
+        <p>Windows Update, at the top of the Start menu, tells you if a newer Rust-DOS is out.</p>${go("update", "Windows Update")}` }] : []),
+    ] },
+  ];
+}
+// HTML Help's pictures: books and pages (16 px each), the toolbar (20 px each; grey, and in color under the mouse)
+const HH_ICON = { book: 0, bookopen: 1, page: 8 };
+const HH_TB = { hide: 12, show: 13, back: 0, forward: 1, options: 10 };
+function showHelp(topic) {
+  const old = [...WINS].find((w) => w.help);
+  if (old) { old.activate(); if (topic) old.go(topic); return old; }
+  const W = createWindow({ title: "Windows Help", icon: "help", w: 700, h: 480 });
+  W.help = true;
+  const BOOKS = helpBooks(), TOPICS = {};
+  for (const b of BOOKS) for (const tp of b.topics) TOPICS[tp.id] = { ...tp, book: b.book };
+  const hist = [], fwd = [];
+  let cur = null, tabsShown = true;
+  const tb = (k, label) => `<div class="hhb" data-k="${k}"><span class="hhi" style="--x:${-20 * HH_TB[k]}px"></span><span>${label}</span></div>`;
+  W.body.innerHTML = `<div class="hh">
+    <div class="hhtb">${tb("hide", "Hide")}${tb("back", "Back")}${tb("forward", "Forward")}${tb("options", "Options")}</div>
+    <div class="hhmain">
+      <div class="hhleft"><div class="tabs"><div class="tab on">Contents</div><div class="tab"><u>I</u>ndex</div><div class="tab"><u>S</u>earch</div></div>
+        <div class="tabpage hhpage">
+          <div class="hhp hhc"><div class="hhtree sunken" tabindex="0"></div></div>
+          <div class="hhp hhx gone"><div>Type in the <u>k</u>eyword to find:</div><input class="field hhq" spellcheck="false"><div class="listbox sunken hhkw" tabindex="0"></div><div class="hhbtns">${btnHtml("&Display", "hhshow")}</div></div>
+          <div class="hhp hhf gone"><div>Type in the <u>w</u>ord(s) to search for:</div><div class="hhrow"><input class="field hhs" spellcheck="false">${btnHtml("&List Topics", "hhlist")}</div>
+            <div>Select <u>T</u>opic to display:</div><div class="listbox sunken hhres" tabindex="0"></div><div class="hhfound">&nbsp;</div><div class="hhbtns">${btnHtml("D&isplay", "hhshow2")}</div></div>
+        </div></div>
+      <div class="hhright sunken"><div class="hhdoc"></div></div>
+    </div></div>`;
+  const doc = $(".hhdoc", W.body), tree = $(".hhtree", W.body);
+  // Contents: the books open and close; a topic shows on the right
+  const open = new Set();
+  const drawTree = () => {
+    tree.innerHTML = BOOKS.map((b, i) => `<div class="hhn" data-b="${i}"><span class="hhic" style="--x:${-16 * (open.has(i) ? HH_ICON.bookopen : HH_ICON.book)}px"></span><span class="hl">${esc(b.book)}</span></div>` +
+      (open.has(i) ? b.topics.map((tp) => `<div class="hhn sub${cur === tp.id ? " sel" : ""}" data-t="${tp.id}"><span class="hhic" style="--x:${-16 * HH_ICON.page}px"></span><span class="hl">${esc(tp.t)}</span></div>`).join("") : "")).join("");
+    $$(".hhn", tree).forEach((n) => {
+      n.onclick = () => {
+        if (n.dataset.b) { const i = +n.dataset.b; open.has(i) ? open.delete(i) : open.add(i); drawTree(); }
+        else show(n.dataset.t);
+      };
+    });
+  };
+  const show = (id, how = "go") => {
+    const tp = TOPICS[id];
+    if (!tp) return;
+    if (how === "go" && cur && cur !== id) { hist.push(cur); fwd.length = 0; }
+    cur = id;
+    doc.innerHTML = `<h1>${esc(tp.t)}</h1>${tp.html}`;
+    doc.parentNode.scrollTop = 0;
+    $$("a[data-t]", doc).forEach((a) => { a.onclick = () => show(a.dataset.t); });
+    $$("a[data-go]", doc).forEach((a) => { a.onclick = () => HELP_GO[a.dataset.go]?.(); });
+    // the Contents follow along
+    open.add(BOOKS.findIndex((b) => b.book === tp.book));
+    drawTree();
+    $(".hhn.sel", tree)?.scrollIntoView({ block: "nearest" });
+    $('.hhb[data-k="back"]', W.body).classList.toggle("dis", !hist.length);
+    $('.hhb[data-k="forward"]', W.body).classList.toggle("dis", !fwd.length);
+  };
+  W.go = (id) => show(id);
+  const back = () => { if (hist.length) { fwd.push(cur); show(hist.pop(), "hist"); } };
+  const forward = () => { if (fwd.length) { hist.push(cur); show(fwd.pop(), "hist"); } };
+  const hideTabs = () => {
+    tabsShown = !tabsShown;
+    $(".hhleft", W.body).classList.toggle("gone", !tabsShown);
+    const b = $('.hhb[data-k="hide"]', W.body);
+    b.dataset.k = tabsShown ? "hide" : "show";
+    $(".hhi", b).style.setProperty("--x", `${-20 * HH_TB[tabsShown ? "hide" : "show"]}px`);
+    $("span:last-child", b).textContent = tabsShown ? "Hide" : "Show";
+  };
+  $$(".hhb", W.body).forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.k;
+      if (k === "hide" || k === "show") hideTabs();
+      else if (k === "back") back();
+      else if (k === "forward") forward();
+      else if (k === "options") {
+        const r = b.getBoundingClientRect();
+        openMenu([{ label: tabsShown ? "&Hide Tabs" : "S&how Tabs", action: hideTabs }, { label: "&Back", disabled: !hist.length, action: back },
+          { label: "&Forward", disabled: !fwd.length, action: forward }, { label: "&Home", action: () => show("start") }, { sep: true },
+          { label: "&About Windows 98", action: showAbout }], r.left, r.bottom);
+      }
+    };
+    b.onmousedown = (e) => { if (b.dataset.k === "options") e.stopPropagation(); };
+  });
+  // Index: every topic's words, A to Z; typing picks the first that starts so
+  const KW = [];
+  for (const tp of Object.values(TOPICS)) for (const k of tp.kw) KW.push([k, tp.id]);
+  KW.sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: "base" }));
+  const kwBox = $(".hhkw", W.body), q = $(".hhq", W.body);
+  let kwSel = -1;
+  kwBox.innerHTML = KW.map(([k], i) => `<div data-i="${i}">${esc(k)}</div>`).join("");
+  const pickKw = (i) => {
+    kwSel = i;
+    $$("div", kwBox).forEach((d) => d.classList.toggle("sel", +d.dataset.i === i));
+    $(`[data-i="${i}"]`, kwBox)?.scrollIntoView({ block: "nearest" });
+  };
+  q.oninput = () => {
+    const v = q.value.trim().toLowerCase();
+    const i = v ? KW.findIndex(([k]) => k.toLowerCase().startsWith(v)) : -1;
+    if (i >= 0) pickKw(i);
+  };
+  $$("div", kwBox).forEach((d) => { d.onmousedown = () => { pickKw(+d.dataset.i); q.value = KW[kwSel][0]; }; d.ondblclick = () => show(KW[+d.dataset.i][1]); });
+  const showKw = () => { if (kwSel >= 0) show(KW[kwSel][1]); };
+  $(".hhshow", W.body).onclick = showKw;
+  q.onkeydown = (e) => { if (e.key === "Enter") showKw(); };
+  // Search: the topics that have all the words, most mentions first
+  const plain = Object.fromEntries(Object.values(TOPICS).map((tp) => {
+    const d = document.createElement("div"); d.innerHTML = tp.html; return [tp.id, (tp.t + " " + d.textContent).toLowerCase()];
+  }));
+  const res = $(".hhres", W.body), s = $(".hhs", W.body);
+  let found = [], resSel = -1;
+  const pickRes = (i) => { resSel = i; $$("div", res).forEach((d) => d.classList.toggle("sel", +d.dataset.i === i)); };
+  const search = () => {
+    const words = s.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const count = (txt, w) => txt.split(w).length - 1;
+    found = !words.length ? [] : Object.keys(plain).filter((id) => words.every((w) => plain[id].includes(w)))
+      .sort((a, b) => words.reduce((n, w) => n + count(plain[b], w) - count(plain[a], w), 0));
+    res.innerHTML = found.map((id, i) => `<div data-i="${i}">${esc(TOPICS[id].t)}</div>`).join("");
+    $(".hhfound", W.body).textContent = words.length ? `Found: ${found.length}` : "";
+    $$("div", res).forEach((d) => { d.onmousedown = () => pickRes(+d.dataset.i); d.ondblclick = () => show(found[+d.dataset.i]); });
+    pickRes(found.length ? 0 : -1);
+    if (!found.length && words.length) sound("default");
+  };
+  $(".hhlist", W.body).onclick = search;
+  s.onkeydown = (e) => { if (e.key === "Enter") search(); };
+  $(".hhshow2", W.body).onclick = () => { if (resSel >= 0) show(found[resSel]); };
+  // the three tabs
+  $$(".hhleft .tab", W.body).forEach((tab, i) => {
+    tab.onmousedown = (e) => {
+      e.stopPropagation();
+      $$(".hhleft .tab", W.body).forEach((x, j) => x.classList.toggle("on", i === j));
+      $$(".hhp", W.body).forEach((x, j) => x.classList.toggle("gone", i !== j));
+      setTimeout(() => (i === 1 ? q : i === 2 ? s : tree).focus(), 0);
+    };
+  });
+  W.el.addEventListener("keydown", (e) => {
+    if (e.altKey && e.key === "ArrowLeft") back();
+    if (e.altKey && e.key === "ArrowRight") forward();
+  });
+  show(topic && TOPICS[topic] ? topic : "start", "first");
+  return W;
 }
 
 // Games Setup > Start Over: this desktop forgets its setup and runs Setup again on a fresh start

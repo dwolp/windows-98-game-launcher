@@ -416,3 +416,41 @@ textarea.field { font: inherit; height: auto; }
 /* Add/Remove Programs' list */
 .listbox.arlist > div { display: flex; align-items: center; gap: 4px; height: 18px; }
 .listbox.arlist img { flex: none; }
+.listbox.arlist .arn { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.listbox.arlist .arsz { flex: none; padding-left: 8px; }
+/* Windows Help (HTML Help) */
+.hh { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.hhtb { display: flex; padding: 2px 4px 3px; box-shadow: inset 0 -1px #808080, 0 1px #fff; margin-bottom: 1px; }
+.hhb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 50px; height: 40px; padding: 0 4px; }
+.hhb .hhi { width: 20px; height: 20px; background: url(win98/bitmaps/hhctrl-512.png) var(--x) 0; }
+.hhb:hover:not(.dis) { box-shadow: inset -1px -1px #808080, inset 1px 1px #fff; }
+.hhb:hover:not(.dis) .hhi { background-image: url(win98/bitmaps/hhctrl-513.png); }
+.hhb:active:not(.dis) { box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
+.hhb.dis { color: #808080; }
+.hhb.dis .hhi { opacity: .45; }
+.hhmain { display: flex; flex: 1; min-height: 0; padding: 2px 4px 4px; gap: 4px; }
+.hhleft { width: 230px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.hhleft .tabs { padding-left: 2px; }
+.hhpage.tabpage { flex: 1; min-height: 0; margin: 0; padding: 8px; display: flex; }
+.hhp { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.hhp .field { width: 100%; }
+.hhp .listbox { flex: 1; height: auto; background: #fff; }
+.hhrow { display: flex; gap: 6px; } .hhrow .btn { min-width: 0; flex: none; }
+.hhbtns { display: flex; justify-content: flex-end; margin-top: 2px; }
+.hhfound { color: #000; }
+.hhtree { flex: 1; overflow: auto; background: #fff; padding: 2px 0; outline: none; }
+.hhn { display: flex; align-items: center; gap: 3px; height: 18px; padding-left: 3px; white-space: nowrap; cursor: default; }
+.hhn.sub { padding-left: 22px; }
+.hhn .hhic { width: 16px; height: 16px; flex: none; background: url(win98/bitmaps/hhctrl-108.png) var(--x) 0; }
+.hhn .hl { padding: 0 2px; }
+.hhn.sel .hl { background: #000080; color: #fff; }
+.hhright { flex: 1; min-width: 0; overflow: auto; background: #fff; }
+.hhdoc { padding: 8px 14px 14px; line-height: 1.45; user-select: text; max-width: 640px; }
+.hhdoc h1 { font-size: inherit; font-weight: bold; margin: 2px 0 10px; color: #000; }
+.hhdoc p { margin: 0 0 9px; }
+.hhdoc ol, .hhdoc ul { margin: 0 0 10px; padding-left: 22px; }
+.hhdoc li { margin-bottom: 4px; }
+.hhdoc a { color: #00f; text-decoration: underline; cursor: pointer; }
+.hhdoc .hgo img { vertical-align: middle; }
+.hhdoc .hgo a:first-child { text-decoration: none; }
+.hhdoc .hnote { margin-bottom: 4px; }

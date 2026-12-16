@@ -1521,13 +1521,41 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
+def _has_window_placement(profile):
+    """True once Edge has saved this app window's size and position (it restores them itself)."""
+    try:
+        prefs = json.loads((profile / "Default" / "Preferences").read_text(encoding="utf-8"))
+        saved = prefs.get("browser", {}).get("app_window_placement", {})
+        return any(k.startswith("localhost") for k in saved)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _default_window(scale):
+    """First start: a centred window, 70% x 85% of the screen, in Edge's (scaled) units."""
+    try:
+        user32 = ctypes.windll.user32
+        user32.SetProcessDPIAware()
+        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    except (AttributeError, OSError):
+        sw, sh = 1920, 1080
+    w, h = int(sw * 0.70), int(sh * 0.85)
+    x, y = (sw - w) // 2, (sh - h) // 3
+    return [f"--window-size={int(w / scale)},{int(h / scale)}",
+            f"--window-position={int(x / scale)},{int(y / scale)}"]
+
+
 def open_window(url, fullscreen):
-    args = [str(EDGE), f"--app={url}", f"--user-data-dir={HERE / 'edge-profile'}",
+    profile = HERE / "edge-profile"
+    scale = read_settings().get("scale", 1) or 1
+    args = [str(EDGE), f"--app={url}", f"--user-data-dir={profile}",
             "--no-first-run", "--disable-features=Translate", "--hide-crash-restore-bubble",
-            "--autoplay-policy=no-user-gesture-required",
-            "--start-fullscreen" if fullscreen else "--start-maximized"]
-    scale = read_settings().get("scale", 1)
-    if scale and scale != 1:
+            "--autoplay-policy=no-user-gesture-required"]
+    if fullscreen:
+        args.append("--start-fullscreen")
+    elif not _has_window_placement(profile):
+        args += _default_window(scale)
+    if scale != 1:
         args.append(f"--force-device-scale-factor={scale}")
     return subprocess.Popen(args)
 
@@ -1537,7 +1565,7 @@ def main():
     if "--rebuild" in sys.argv:
         print(len(load_games(rebuild=True)), "games")
         return
-    url = f"http://127.0.0.1:{PORT}/"
+    url = f"http://localhost:{PORT}/"   # Edge remembers the window size for localhost, not 127.0.0.1
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:

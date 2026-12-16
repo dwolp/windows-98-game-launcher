@@ -17,7 +17,15 @@ const store = {
   set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
 };
 const W98 = "win98/";
-const sound = (name) => { const a = new Audio(`${W98}sounds/${name}.wav`); a.play().catch(() => {}); return a; };
+// Sound events, as Control Panel > Sounds lists them; each plays its file from the scheme (store "sounds"), "" = none.
+const SOUND_EVENTS = [
+  ["default", "Default sound", "ding"], ["error", "Critical Stop", "chord"], ["startwin", "Start Windows", "the-microsoft-sound"],
+  ["exit", "Exit Windows", "logoff"], ["nav", "Start Navigation", "start"], ["recycle", "Empty Recycle Bin", "recycle"],
+];
+const SOUND_FILES = ["chimes", "chord", "ding", "logoff", "notify", "recycle", "start", "tada", "the-microsoft-sound"];
+const soundFile = (ev) => { const s = store.get("sounds", {}); return ev in s ? s[ev] : (SOUND_EVENTS.find((e) => e[0] === ev) || [])[2] || ""; };
+const playWav = (file) => { const a = new Audio(file ? `${W98}sounds/${file}.wav` : undefined); if (file) a.play().catch(() => {}); return a; };
+const sound = (ev) => playWav(soundFile(ev));
 
 async function api(path, body) {
   // screenshot demos never change anything: only calls that just look go through
@@ -41,7 +49,7 @@ const ICO = {
   winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
-  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", msconfig: "msconfig-1", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+  mplayerapp: "mplayer-10", gamesetup: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
@@ -75,7 +83,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen;
+  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -166,8 +174,10 @@ function folderItems(n) {
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
       { kind: "applet", name: "Games Setup", icon: "gamesetup", open: () => showGamesSetup(),
         desc: "Tells this desktop where your eXo collections and Rust-DOS are, and adds games from their folders." },
+      { kind: "applet", name: "Sounds", icon: "sounds", open: () => showSounds(),
+        desc: "Changes the sounds of this desktop: when it starts and shuts down, opens folders, warns you." },
       { kind: "applet", name: "System Configuration", icon: "msconfig", open: () => showMsconfig(),
-        desc: "Chooses how this desktop starts: the Windows 98 logo, the startup sound, full screen." }];
+        desc: "Chooses how this desktop starts, and what it does while a game runs." }];
     case "game": return gameFolderItems(n.g);
     case "extras": return extrasItems(n);
   }
@@ -626,7 +636,7 @@ function createWindow({ title, icon, w = 640, h = 440, x, y, resizable = true, d
     // Clicks outside a modal dialog only beep, as in Windows.
     W.block = el("div");
     W.block.style.cssText = `position:fixed;inset:0;z-index:${++zTop}`;
-    W.block.onmousedown = (e) => { e.stopPropagation(); sound("ding"); W.activate(); };
+    W.block.onmousedown = (e) => { e.stopPropagation(); sound("default"); W.activate(); };
     $("#windows").appendChild(W.block);
   }
   $(".close", win).onclick = () => W.close();
@@ -773,7 +783,7 @@ function openFolder(node) {
   const sepb = () => tb.appendChild(el("div", "tbsep2"));
   let list = null, items = [];
   const throb = () => $(".throbber div", W.body).animate([{ backgroundPosition: "0 0" }, { backgroundPosition: "0 -880px" }], { duration: 900, easing: "steps(40)" });
-  const nav = () => { sound("start"); throb(); render(); };
+  const nav = () => { sound("nav"); throb(); render(); };
   const go = (n) => { st.back.push(st.node); st.fwd = []; st.node = n; nav(); };
   const up = () => { if (st.node.parent) go(st.node.parent); };
   const back = () => { if (st.back.length) { st.fwd.push(st.node); st.node = st.back.pop(); nav(); } };
@@ -996,7 +1006,7 @@ function dialog(title, html, buttons, { w = 360, icon, modal = true, dither = fa
   return W;
 }
 function msgBox(title, text, kind = "info", buttons = [["OK", null, true]]) {
-  sound(kind === "info" ? "ding" : "chord");
+  sound(kind === "info" ? "default" : "error");
   return dialog(title, `<div class="msg">${img(kind, 32)}<div class="t">${text}</div></div>`, buttons, { w: 400 });
 }
 function tabbed(W, names, pages) {
@@ -1080,6 +1090,7 @@ function showRun() {
       if (q === "explorer") { openFolder(ROOT); return; }
       if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
       if (q === "msconfig" || q === "msconfig.exe") { showMsconfig(); return; }
+      if (q === "mmsys.cpl" || q === "sounds") { showSounds(); return; }
       const g = GAMES.find((x) => x.t.toLowerCase() === q) || GAMES.find((x) => x.t.toLowerCase().startsWith(q)) || GAMES.find((x) => x.t.toLowerCase().includes(q));
       if (g) launch(g.id);
       else msgBox(raw, `Cannot find the file '${esc(raw)}' (or one of its components). Make sure the path and filename are correct and that all required libraries are available.`, "error");
@@ -1109,7 +1120,7 @@ function showShutdown() {
 function goodbye(what) {
   closeMenus();
   for (const w of [...WINS]) w.close();
-  const s = sound("logoff");
+  const s = sound("exit");
   const scr = el("div", "", `<img src="${W98}shutting-down.bmp" alt="">`);
   scr.id = "byescr";
   setTimeout(() => document.body.appendChild(scr), 300);
@@ -1488,7 +1499,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = true;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -1550,14 +1561,16 @@ function rustTab(g, W) {
 const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
 function showMsconfig() {
   const su = startupSettings();
-  let full = START_FULL;
+  let full = START_FULL, aside = STEP_ASIDE;
   const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
   const apply = () => {
     store.set("startup", su);
     if (window.NATIVE98 && full !== START_FULL)
       api("/api/fullscreen", { on: full, now: false }).then(() => { START_FULL = full; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
+    if (aside !== STEP_ASIDE)
+      api("/api/prefs", { stepAside: aside }).then(() => { STEP_ASIDE = aside; }).catch((e) => msgBox("System Configuration Utility", esc(e.message), "error"));
   };
-  tabbed(W, ["General"], [
+  tabbed(W, ["General", "Games"], [
     (p) => {
       const draw = () => {
         const mode = su.logo && su.sound ? "normal" : !su.logo && !su.sound && !su.sel ? "quick" : "sel";
@@ -1568,6 +1581,8 @@ function showMsconfig() {
             <div style="padding-left:22px">
               <label style="display:block;margin-bottom:4px"><input type="checkbox" class="logo" ${su.logo ? "checked" : ""} ${mode === "sel" ? "" : "disabled"}> <span>Show the "Starting Windows 98" <u>l</u>ogo</span></label>
               <label style="display:block"><input type="checkbox" class="snd" ${su.sound ? "checked" : ""} ${mode === "sel" ? "" : "disabled"}> <span>Play the Windows startup s<u>o</u>und</span></label></div></fieldset>
+          <fieldset><legend>When the desktop has started</legend>
+            <div style="display:flex;align-items:center;gap:8px"><span><u>O</u>pen:</span><select class="field open" style="flex:1">${startFolders().map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join("")}</select></div></fieldset>
           <fieldset><legend>Window</legend>
             <label style="display:block"><input type="checkbox" class="full" ${full ? "checked" : ""} ${window.NATIVE98 ? "" : "disabled"}> <span>Start in <u>f</u>ull screen</span></label>
             <div style="margin:6px 0 0 22px">To switch now, right-click the desktop and click Full Screen, or press F11.</div></fieldset>`;
@@ -1580,6 +1595,68 @@ function showMsconfig() {
         $(".logo", p).onchange = (e) => { su.logo = e.target.checked; su.sel = true; };
         $(".snd", p).onchange = (e) => { su.sound = e.target.checked; su.sel = true; };
         $(".full", p).onchange = (e) => { full = e.target.checked; };
+        $(".open", p).value = startFolders().some(([k]) => k === su.open) ? su.open : "";
+        $(".open", p).onchange = (e) => { su.open = e.target.value; };
+      };
+      draw();
+    },
+    (p) => {
+      p.innerHTML = `<fieldset><legend>While a game runs</legend>
+          <label style="display:block"><input type="checkbox" class="aside" ${aside ? "checked" : ""}> <span><u>M</u>inimize this desktop</span></label>
+          <div style="margin:6px 0 0 22px">It comes back when the game closes. This also goes for eXo's setup and for files opened with Windows (manuals, extras).
+            Without it, the desktop stays where it is, and a game may open behind it.</div></fieldset>`;
+      $(".aside", p).onchange = (e) => { aside = e.target.checked; };
+    },
+  ]);
+  centre(W);
+  return W.el;
+}
+
+// What System Configuration can open when the desktop has started: [key, name]
+function startFolders() {
+  return [["", "(Nothing)"], ["root", nodeName(ROOT)], ["mycomp", nodeName(MYCOMP)], ["recent", nodeName(child(ROOT, { type: "recent" }))],
+    ...allColls().map((c) => ["coll:" + c, nodeName(child(ROOT, { type: "coll", c }))])];
+}
+function openStartFolder(key) {
+  if (key === "root") openFolder(ROOT);
+  else if (key === "mycomp") openFolder(MYCOMP);
+  else if (key === "recent") openFolder(child(ROOT, { type: "recent" }));
+  else if (key?.startsWith("coll:") && allColls().includes(key.slice(5))) openFolder(child(ROOT, { type: "coll", c: key.slice(5) }));
+}
+
+// ------------------------------------------------------------------ Sounds (Control Panel)
+function showSounds() {
+  const cur = Object.fromEntries(SOUND_EVENTS.map(([ev]) => [ev, soundFile(ev)]));
+  let sel = SOUND_EVENTS[0][0];
+  const SCHEMES = { "Windows Default": Object.fromEntries(SOUND_EVENTS.map(([ev, , f]) => [ev, f])), "No Sounds": Object.fromEntries(SOUND_EVENTS.map(([ev]) => [ev, ""])) };
+  const schemeOf = () => Object.keys(SCHEMES).find((n) => SOUND_EVENTS.every(([ev]) => SCHEMES[n][ev] === cur[ev])) || "";
+  const apply = () => {
+    const def = SCHEMES["Windows Default"];
+    store.set("sounds", Object.fromEntries(SOUND_EVENTS.filter(([ev]) => cur[ev] !== def[ev]).map(([ev]) => [ev, cur[ev]])));
+  };
+  const W = dialog("Sounds Properties", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 380, icon: "sounds" });
+  tabbed(W, ["Sounds"], [
+    (p) => {
+      const draw = () => {
+        const sch = schemeOf();
+        p.innerHTML = `<div>E<u>v</u>ents:</div>
+          <div class="listbox sunken sndlist" style="margin-top:4px;height:150px">
+            <div class="grp">${img("sounds", 16)} <span>Windows</span></div>
+            ${SOUND_EVENTS.map(([ev, name]) => `<div class="ev ${ev === sel ? "sel" : ""}" data-ev="${ev}"><span class="ic">${cur[ev] ? img("soundev", 16) : ""}</span><span>${esc(name)}</span></div>`).join("")}</div>
+          <fieldset style="margin-top:8px"><legend>Sound</legend>
+            <div style="display:flex;gap:10px;align-items:flex-end">
+              <div style="flex:1"><u>N</u>ame:<select class="field nm" style="width:100%;margin-top:3px"><option value="">(None)</option>${SOUND_FILES.map((f) => `<option value="${f}">${esc(f)}.wav</option>`).join("")}</select></div>
+              <div style="text-align:center">Preview:<div style="display:flex;align-items:center;gap:6px;margin-top:3px">${cur[sel] ? img("wavfile", 32) : `<span style="display:inline-block;width:32px;height:32px"></span>`}
+                <button class="btn pv" style="min-width:26px;width:26px" ${cur[sel] ? "" : "disabled"} title="Play"><span class="play">4</span></button></div></div></div></fieldset>
+          <fieldset><legend>Schemes</legend>
+            <select class="field sch" style="width:100%">${sch ? "" : `<option value="">(Current)</option>`}${Object.keys(SCHEMES).map((n) => `<option>${n}</option>`).join("")}</select></fieldset>`;
+        $(".nm", p).value = cur[sel];
+        $(".sch", p).value = sch;
+        $$(".sndlist .ev", p).forEach((d) => { d.onmousedown = () => { sel = d.dataset.ev; draw(); }; d.ondblclick = () => playWav(cur[sel]); });
+        $(".nm", p).onchange = (e) => { cur[sel] = e.target.value; draw(); };
+        $(".pv", p).onclick = () => playWav(cur[sel]);
+        $(".sch", p).onchange = (e) => { if (SCHEMES[e.target.value]) Object.assign(cur, SCHEMES[e.target.value]); draw(); };
+        $(".sndlist .sel", p)?.scrollIntoView({ block: "nearest" });
       };
       draw();
     },
@@ -1822,11 +1899,12 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
   setTimeout(() => {
     document.body.classList.add("booted", "hourglass");
     renderDesktop();
-    if (!quiet && su.sound) sound("the-microsoft-sound");
+    if (!quiet && su.sound) sound("startwin");
     setTimeout(() => document.body.classList.remove("hourglass"), 1500);
     let last = Date.now();
     addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
     demo();
+    if (!quiet) openStartFolder(su.open);
     if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
@@ -1845,6 +1923,8 @@ function demo() {
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
   if (d === "display") showDisplay();
   if (d === "msconfig") showMsconfig();
+  if (d === "msconfiggames") $$(".tab", showMsconfig())[1]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  if (d === "sounds") showSounds();
   if (d === "shutdown") showShutdown();
   if (d === "gamefolder") openFolder(gameNode(GAMES.find((g) => g.x && g.m) || GAMES[0]));
   if (d === "extras") { const g = GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]; openFolder(extrasNode(g)); }

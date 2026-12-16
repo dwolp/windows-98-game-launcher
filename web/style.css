@@ -144,6 +144,10 @@ body:not(.booted) #taskbar { display: none; }
 .menu .row .arr { right: 4px; }
 .menu .row .chk { left: 4px; }
 .menu .row .keys { margin-left: auto; padding-left: 24px; }
+.listbox.sndlist div { display: flex; align-items: center; gap: 4px; height: 18px; }
+.listbox.sndlist .ev { padding-left: 18px; }
+.listbox.sndlist .ic { width: 16px; height: 16px; flex: none; }
+.btn .play { font: 13px/1 "Marlett 98"; }
 .menu .row.hi { background: #000080; color: #fff; }
 .menu .row.dis { color: #808080; text-shadow: 1px 1px #fff; }
 .menu .row.dis.hi { color: #808080; text-shadow: none; }

@@ -597,8 +597,17 @@ fn add_recent(gid: &str) {
 // A game started from here may open behind the desktop, so the desktop
 // minimizes itself, and comes back when the game's Rust-DOS has closed.
 
+/// The desktop's window, while it may step aside (System Configuration > Games); 0 when it stays put.
 fn my_window() -> isize {
-    st().hwnd.load(Ordering::Relaxed)
+    if step_aside_on() {
+        st().hwnd.load(Ordering::Relaxed)
+    } else {
+        0
+    }
+}
+
+fn step_aside_on() -> bool {
+    read_settings().get("stepAside").and_then(Value::as_bool).unwrap_or(true)
 }
 
 fn step_aside() {
@@ -1908,7 +1917,8 @@ fn get(r: &Req) -> Resp {
             return Resp::json(200, json!({"games": slim, "recent": read_recent(), "scale": s0.get("scale").cloned().unwrap_or(json!(1)),
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
-                                          "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false)}));
+                                          "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
+                                          "stepAside": step_aside_on()}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -2087,7 +2097,7 @@ fn post(r: &Req) -> Resp {
             }
         }
         "/api/minimize" => {
-            win::minimize(my_window());
+            win::minimize(st().hwnd.load(Ordering::Relaxed)); // Shut Down > Stand by: always
             Resp::json(200, json!({"ok": true}))
         }
         "/api/screen" => {
@@ -2115,6 +2125,15 @@ fn post(r: &Req) -> Resp {
                 }
             }
             Resp::json(200, json!({"on": on}))
+        }
+        "/api/prefs" => {
+            // System Configuration's settings kept in settings.json
+            if let Some(v) = data.get("stepAside").and_then(Value::as_bool) {
+                if let Err(e) = write_settings(vec![("stepAside", json!(v))]) {
+                    return Resp::err(500, e.to_string());
+                }
+            }
+            Resp::json(200, json!({"ok": true}))
         }
         "/api/shutdown" => {
             std::thread::spawn(|| {

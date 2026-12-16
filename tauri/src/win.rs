@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
-type Handle = isize;
+pub type Handle = isize;
 
 #[repr(C)]
 struct ShellExecuteInfoW {
@@ -244,4 +244,11 @@ pub fn today() -> String {
     let mut st = SystemTime::default();
     unsafe { GetLocalTime(&mut st) };
     format!("{:04}-{:02}-{:02}", st.year, st.month, st.day)
+}
+
+/// The local date and time, "2026-12-16 12:30".
+pub fn now() -> String {
+    let mut st = SystemTime::default();
+    unsafe { GetLocalTime(&mut st) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", st.year, st.month, st.day, st.hour, st.minute)
 }

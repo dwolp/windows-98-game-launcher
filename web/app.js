@@ -72,7 +72,7 @@ function icw(key, size = 32, shortcut = false, badge = false) {
 const exoBadge = (it) => it.kind === "game" && it.g.r === "exo";
 
 // ------------------------------------------------------------------ games
-let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [];
+let GAMES = [], ALL = [], BY_ID = {}, RECENT = [], COLLS = [], SCALE = 1, PROBLEMS = [], PLAYS = {};
 let showAll = store.get("showAll", false);
 const COLL_ICON = { w9x: "w9x", w3x: "w3x", dos: "dos", own: "cd", pc: "app" };
 const COLL_NAME = { own: "CD Games", pc: "PC Games" };
@@ -84,6 +84,7 @@ const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
 async function loadGames() {
   const data = await api("/api/games");
   ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside !== false; CLOSE_ON_EXIT = data.closeOnExit !== false;
+  PLAYS = data.plays || {};
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
   BY_ID = Object.fromEntries(ALL.map((g) => [g.id, g]));
   applyFilter();
@@ -92,6 +93,33 @@ function applyFilter() { GAMES = showAll ? ALL : ALL.filter((g) => g.i); }
 function setShowAll(v) { showAll = v; store.set("showAll", v); applyFilter(); refreshAll(); }
 const gamesOf = (c) => GAMES.filter((g) => g.c === c);
 const allColls = () => [...COLLS.map(([c]) => c), "own", "pc"];
+
+// Favorites (kept in this desktop's storage; the first ones are the desktop shortcuts there were)
+if (store.get("favorites", null) === null) store.set("favorites", store.get("shortcuts", []));
+const favIds = () => store.get("favorites", []);
+const isFav = (id) => favIds().includes(id);
+function setFav(id, on) {
+  const f = favIds().filter((x) => x !== id);
+  if (on) f.push(id);
+  store.set("favorites", f);
+  refreshAll("favorites");
+}
+const favGames = () => favIds().map((id) => BY_ID[id]).filter(Boolean).sort((a, b) => a.t.localeCompare(b.t));
+
+// Play time: what the desktop measured for the games started from it (plays.json)
+const PLAY_KEYS = ["ps", "pn", "pl"];
+const playVal = (g, k) => { const p = PLAYS[g.id]; return k === "ps" ? p?.secs || 0 : k === "pn" ? p?.n || 0 : p?.last || ""; };
+function fmtTime(secs) {
+  if (secs < 60) return "Less than a minute";
+  const m = Math.round(secs / 60), h = Math.floor(m / 60);
+  return h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`;
+}
+function playedText(g) {
+  const p = PLAYS[g.id];
+  if (!p) return "Not yet from this desktop";
+  return `${p.n} time${p.n === 1 ? "" : "s"}, ${fmtTime(p.secs)} in all; last ${p.last}`;
+}
+const playedGames = () => Object.keys(PLAYS).map((id) => BY_ID[id]).filter(Boolean);
 
 // Screenshot checks (#demo=...) never start anything
 const DEMO = /demo=/.test(location.hash);
@@ -136,6 +164,8 @@ function nodeName(n) {
     case "mycomputer": return "My Computer";
     case "coll": return n.parent?.type === "mycomputer" ? `${COLL_NAME[n.c]} (${COLL_DRIVE[n.c]}:)` : COLL_NAME[n.c];
     case "recent": return "Recently Played";
+    case "favorites": return "Favorites";
+    case "played": return "Most Played";
     case "bin": return "Recycle Bin";
     case "control": return "Control Panel";
     case "game": return n.g.t;
@@ -148,6 +178,8 @@ function nodeIcon(n, small) {
   if (n.type === "control") return "control";
   if (n.type === "coll" && n.parent?.type === "mycomputer") return n.c === "own" ? "cd" : "hdd";
   if (n.type === "recent") return "documents";
+  if (n.type === "favorites") return "favorites";
+  if (n.type === "played") return "programs";
   return small ? "folderopen" : "folder";
 }
 const nodePath = (n) => {
@@ -163,12 +195,16 @@ function folderItems(n) {
   switch (n.type) {
     case "root":
       return [...allColls().map((c) => ({ kind: "folder", node: child(ROOT, { type: "coll", c }) })),
+        { kind: "folder", node: child(ROOT, { type: "favorites" }) },
+        { kind: "folder", node: child(ROOT, { type: "played" }) },
         { kind: "folder", node: child(ROOT, { type: "recent" }) }];
     case "mycomputer":
       return [...allColls().map((c) => ({ kind: "folder", node: child(MYCOMP, { type: "coll", c }) })),
         { kind: "folder", node: child(MYCOMP, { type: "control" }) }];
     case "coll": return gamesOf(n.c).map((g) => ({ kind: "game", g }));
     case "recent": return RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).map((g) => ({ kind: "game", g }));
+    case "favorites": return favGames().map((g) => ({ kind: "game", g }));
+    case "played": return playedGames().map((g) => ({ kind: "game", g }));
     case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
     case "control": return [{ kind: "applet", name: "Display", icon: "display", open: () => showDisplay(),
       desc: "Changes the appearance of your desktop, such as the background and screen area." },
@@ -188,6 +224,13 @@ const itemIcon = (it) => (it.kind === "game" ? gameIcon(it.g) : it.kind === "fol
 
 function sortItems(items, key, desc) {
   const folders = items.filter((i) => i.kind !== "game");
+  if (PLAY_KEYS.includes(key)) {
+    const games = items.filter((i) => i.kind === "game").sort((a, b) => {
+      const x = playVal(a.g, key), y = playVal(b.g, key);
+      return (typeof x === "number" ? x - y : x.localeCompare(y)) || b.g.t.localeCompare(a.g.t);
+    });
+    return folders.concat(desc ? games.reverse() : games);
+  }
   const games = items.filter((i) => i.kind === "game").sort((a, b) =>
     (a.g[key] || "\uffff").localeCompare(b.g[key] || "\uffff", undefined, { numeric: true, sensitivity: "base" }) ||
     a.g.t.localeCompare(b.g.t));
@@ -432,6 +475,9 @@ function renderItems(container, items, view, opts) {
         if (k === "r") return `<td>${g ? esc(RUNS_TEXT(g)) : ""}</td>`;
         if (k === "ts") return `<td>${g ? esc(testedText(g)) : ""}</td>`;
         if (k === "in") return `<td>${g ? esc(COLL_NAME[g.c]) : ""}</td>`;
+        if (k === "ps") return `<td>${g && PLAYS[g.id] ? esc(fmtTime(PLAYS[g.id].secs)) : ""}</td>`;
+        if (k === "pn") return `<td style="text-align:right">${g && PLAYS[g.id] ? PLAYS[g.id].n : ""}</td>`;
+        if (k === "pl") return `<td>${g && PLAYS[g.id] ? esc(PLAYS[g.id].last) : ""}</td>`;
         return `<td>${g ? esc(g[k]) : ""}</td>`;
       };
       tr.innerHTML = cols.map(([k]) => cell(k)).join("");
@@ -542,6 +588,8 @@ function itemMenu(it, opts) {
     ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g)) }] : []),
     ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
     ...(g.c !== "pc" ? [{ label: "Report a Pro&blem...", action: () => reportProblem(g) }] : []),
+    isFav(g.id) ? { label: "Remove from F&avorites", action: () => setFav(g.id, false) }
+      : { label: "Add to F&avorites", action: () => setFav(g.id, true) },
     { label: "&Quick View", disabled: true },
     { sep: true },
     { label: "Se&nd To", sub: () => [
@@ -844,6 +892,9 @@ function openFolder(node) {
       $(".s1", W.body).textContent = "Loading...";
       loadExtras(n).then(() => { if (st.node === n) render(); }).catch((e) => { content.innerHTML = ""; $(".s1", W.body).textContent = e.message; });
     }
+    if (st.node.type === "played" && st.sortFor !== st.node) { st.sort = "ps"; st.desc = true; }
+    else if (st.node.type !== "played" && PLAY_KEYS.includes(st.sort)) { st.sort = "t"; st.desc = false; }
+    st.sortFor = st.node;
     items = sortItems(folderItems(st.node), st.sort, st.desc);
     W.setTitle(nodeName(st.node));
     W.setIcon(nodeIcon(st.node, true));
@@ -856,7 +907,9 @@ function openFolder(node) {
     $(".s1", W.body).textContent = `${items.length} object(s)`;
     $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
     list = renderItems(content, items, st.view, {
-      columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]] : undefined,
+      columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]]
+        : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
+        : undefined,
       onOpen: (it) => openItem(it),
       onSelect: (it) => {
         describe(it);
@@ -881,8 +934,9 @@ function openFolder(node) {
     content.scrollTop = 0;
     content.focus();
   };
-  const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"]]
-    .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => { st.sort = k; st.desc = false; render(); } }));
+  const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"],
+    ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : [])]
+    .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => { st.sort = k; st.desc = PLAY_KEYS.includes(k); render(); } }));
   const openSel = () => { const it = list?.selected(); if (it) openItem(it); };
   menuBar($(".menubar", W.body), {
     File: () => [
@@ -916,11 +970,19 @@ function openFolder(node) {
       { label: "&My Computer", action: () => go(MYCOMP) },
       { label: "My &Games", action: () => go(ROOT) },
       { label: "&Recently Played", action: () => go(child(ROOT, { type: "recent" })) },
+      { label: "M&ost Played", action: () => go(child(ROOT, { type: "played" })) },
     ],
-    Favorites: favoritesMenu,
+    Favorites: () => {
+      const g = list?.selected()?.kind === "game" ? list.selected().g : null;
+      return [
+        g && isFav(g.id) ? { label: "&Remove from Favorites", action: () => setFav(g.id, false) }
+          : { label: "&Add to Favorites", disabled: !g, action: () => setFav(g.id, true) },
+        { label: "&Organize Favorites...", action: () => go(child(ROOT, { type: "favorites" })) },
+        { sep: true }, ...favoritesMenu()];
+    },
     Help: () => [{ label: "&About Windows 98", action: showAbout }],
   });
-  W.refresh = (what) => { if (what !== "recent" || st.node.type === "recent") render(); };
+  W.refresh = (what) => { if (what !== "recent" || st.node.type === "recent" || st.node.type === "played") render(); };
   OPEN_FOLDERS.add(W);
   W.onClose = () => OPEN_FOLDERS.delete(W);
   new ResizeObserver(fitWeb).observe(W.el);
@@ -944,8 +1006,8 @@ function gameRows(list) {
   return [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((k) => groups[k]).map((k) => ({ label: k, icon: "programs", sub: () => rows(groups[k]) }));
 }
 function favoritesMenu() {
-  const s = store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean);
-  return s.length ? s.map((g) => ({ label: g.t, icon: gameIcon(g), action: () => launch(g.id) })) : [{ label: "(Empty)", disabled: true }];
+  const s = favGames();
+  return s.length ? s.map((g) => ({ label: g.t, icon: gameIcon(g), action: () => openGame(g) })) : [{ label: "(Empty)", disabled: true }];
 }
 function startItems() {
   return [
@@ -1041,7 +1103,7 @@ function showProps(g) {
           <div>Publisher:</div><div>${esc(g.p || "Unknown")}</div></div>
         <div class="etched" style="margin:14px 0"></div>
         <div class="kv"><div>Genre:</div><div>${esc(g.g)}</div><div>Installed:</div><div>${g.i ? "Yes" : "No (right-click > Install)"}</div>
-          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}${g.ts ? `<div>Tested:</div><div>${esc(testedText(g))}</div>` : ""}</div>`;
+          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}<div>Played:</div><div>${esc(playedText(g))}</div>${g.ts ? `<div>Tested:</div><div>${esc(testedText(g))}</div>` : ""}</div>`;
     },
     (p) => {
       p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(gameIcon(g))}</div>
@@ -1621,13 +1683,14 @@ function showMsconfig() {
 
 // What System Configuration can open when the desktop has started: [key, name]
 function startFolders() {
-  return [["", "(Nothing)"], ["root", nodeName(ROOT)], ["mycomp", nodeName(MYCOMP)], ["recent", nodeName(child(ROOT, { type: "recent" }))],
+  return [["", "(Nothing)"], ["root", nodeName(ROOT)], ["mycomp", nodeName(MYCOMP)], ["recent", nodeName(child(ROOT, { type: "recent" }))], ["favorites", "Favorites"], ["played", "Most Played"],
     ...allColls().map((c) => ["coll:" + c, nodeName(child(ROOT, { type: "coll", c }))])];
 }
 function openStartFolder(key) {
   if (key === "root") openFolder(ROOT);
   else if (key === "mycomp") openFolder(MYCOMP);
   else if (key === "recent") openFolder(child(ROOT, { type: "recent" }));
+  else if (key === "favorites" || key === "played") openFolder(child(ROOT, { type: key }));
   else if (key?.startsWith("coll:") && allColls().includes(key.slice(5))) openFolder(child(ROOT, { type: "coll", c: key.slice(5) }));
 }
 
@@ -1962,6 +2025,16 @@ function demo() {
   if (d === "testing") { const g = GAMES.find((g) => g.ts === "bad" && g.c === "w9x") || GAMES[0]; showProps(g); setTimeout(() => $$(".tab").at(-1)?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "details") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "pcgames") openFolder(child(ROOT, { type: "coll", c: "pc" }));
+  if (d === "favorites" || d === "played") {
+    const some = GAMES.filter((g) => g.i).slice(0, 4);
+    store.set("favorites", some.slice(0, 3).map((g) => g.id));
+    PLAYS = Object.fromEntries(some.map((g, i) => [g.id, { n: 7 - i * 2, secs: [21000, 4300, 650, 40][i], last: `1998-06-2${4 - i} 2${i}:15` }]));
+    if (d === "played") { store.set("view", "details"); openFolder(child(ROOT, { type: "played" })); store.set("view", "large"); }
+    else {
+      openFolder(child(ROOT, { type: "favorites" }));
+      setTimeout(() => { toggleStart(); setTimeout(() => $$(".menu.start .row")[2].onclick(), 150); }, 100);
+    }
+  }
   if (d === "addpc") { const W = addGameWizard({ dir: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application" }); setTimeout(() => { $(".next", W.body).click(); setTimeout(() => { const r = $("input[value=native]", W.body); if (r) { r.checked = true; r.onchange(); } }, 600); }, 100); }
   if (d === "setup") showGamesSetup();
   if (d === "setupgames") showGamesSetup(1);

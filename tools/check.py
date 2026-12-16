@@ -66,6 +66,8 @@ VIEWS = {
     "testing":    ("testing", 1.0, True),
     "report":     ("report", 0.8, True),
     "pcgames":    ("pcgames", 1.0, True),
+    "favorites":  ("favorites", 1.2, True),
+    "played":     ("played", 1.0, True),
     "addpc":      ("addpc", 1.8, True),
     "pipes":      ("pipes", 1.5, False),
     "flying":     ("flying", 1.5, False),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
@@ -96,7 +96,9 @@ pub struct St {
     sysinfo: Mutex<Option<(String, String)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
-    watching: AtomicBool,
+    watchers: AtomicUsize,
+    claimed: Mutex<HashSet<u32>>,
+    plays: Mutex<()>,
     pub hwnd: AtomicIsize,
     pub full: AtomicBool,
     pub ui: OnceLock<Box<dyn Fn(Ui) + Send + Sync>>,
@@ -177,7 +179,9 @@ pub fn init(home: PathBuf, readonly: bool) {
         sysinfo: Mutex::new(None),
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
-        watching: AtomicBool::new(false),
+        watchers: AtomicUsize::new(0),
+        claimed: Mutex::new(HashSet::new()),
+        plays: Mutex::new(()),
         hwnd: AtomicIsize::new(0),
         full: AtomicBool::new(false),
         ui: OnceLock::new(),
@@ -610,32 +614,81 @@ fn step_aside_on() -> bool {
     read_settings().get("stepAside").and_then(Value::as_bool).unwrap_or(true)
 }
 
-fn step_aside() {
+/// The emulators a game started from here runs in: Rust-DOS, or eXo's DOSBox when it goes eXo's way
+const PLAY_EXES: [&str; 3] = ["rust-dos.exe", "dosbox.exe", "dosbox-x.exe"];
+
+fn play_pids() -> HashSet<u32> {
+    PLAY_EXES.iter().flat_map(|e| win::pids_named(e)).collect()
+}
+
+/// While a game runs: the desktop steps aside (when System Configuration says so), and
+/// the time from its emulator opening to closing goes to plays.json. `id` None: no record.
+/// `proc`: a PC game's own process, waited for instead of an emulator.
+fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
+    let before = play_pids();
     let h = my_window();
-    if h == 0 {
-        return;
-    }
-    let before = win::pids_named("rust-dos.exe");
     win::minimize(h);
-    if st().watching.swap(true, Ordering::SeqCst) {
-        return;
-    }
+    st().watchers.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let start = std::time::Instant::now();
-        let mut mine: HashSet<u32> = HashSet::new();
-        while start.elapsed().as_secs() < 600 && mine.is_empty() {
-            // installers can take a while
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            mine = win::pids_named("rust-dos.exe").difference(&before).copied().collect();
+        let mut began = None;
+        if let Some(hp) = proc {
+            let t = std::time::Instant::now();
+            win::wait_and_close(hp);
+            began = Some(t);
+        } else {
+            let start = std::time::Instant::now();
+            let mut mine: HashSet<u32> = HashSet::new();
+            while start.elapsed().as_secs() < 600 && mine.is_empty() {
+                // installers can take a while
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let mut claimed = st().claimed.lock().unwrap();
+                mine = play_pids().difference(&before).filter(|p| !claimed.contains(p)).copied().collect();
+                claimed.extend(&mine);
+            }
+            if !mine.is_empty() {
+                began = Some(std::time::Instant::now());
+            }
+            let all = mine.clone();
+            while !mine.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                let now = play_pids();
+                mine.retain(|p| now.contains(p));
+            }
+            st().claimed.lock().unwrap().retain(|p| !all.contains(p));
         }
-        while !mine.is_empty() {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            let now = win::pids_named("rust-dos.exe");
-            mine.retain(|p| now.contains(p));
+        if let (Some(id), Some(t)) = (id, began) {
+            record_play(&id, t.elapsed().as_secs());
         }
-        win::bring_back(my_window());
-        st().watching.store(false, Ordering::SeqCst);
+        if st().watchers.fetch_sub(1, Ordering::SeqCst) == 1 {
+            win::bring_back(my_window()); // the page re-reads the games (and the play times) when it gets focus
+        }
     });
+}
+
+// ------------------------------------------- play time (plays.json: id -> {n, secs, last})
+fn plays_file() -> PathBuf {
+    st().home.join("plays.json")
+}
+
+fn read_plays() -> Value {
+    std::fs::read(plays_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(Value::is_object)
+        .unwrap_or(json!({}))
+}
+
+fn record_play(id: &str, secs: u64) {
+    let _lock = st().plays.lock().unwrap();
+    let mut all = read_plays();
+    let e = all.as_object_mut().unwrap().entry(id.to_string()).or_insert(json!({}));
+    let n = e.get("n").and_then(Value::as_u64).unwrap_or(0) + 1;
+    let total = e.get("secs").and_then(Value::as_u64).unwrap_or(0) + secs;
+    *e = json!({"n": n, "secs": total, "last": win::now()});
+    let tmp = plays_file().with_extension("json.tmp");
+    if std::fs::write(&tmp, serde_json::to_vec_pretty(&all).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, plays_file());
+    }
 }
 
 /// eXo's Install.bat beside the game's launch .bat.
@@ -1975,7 +2028,7 @@ fn get(r: &Req) -> Resp {
                                           "collections": cs, "problems": problems(),
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit()}));
+                                          "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays()}));
         }
         "/api/tracker" => {
             let gl = games();
@@ -2118,10 +2171,17 @@ fn post(r: &Req) -> Resp {
                 let _ = set_conf_exit(&conf, close_on_exit());
             }
             // Like a double-click in Explorer, started in the program's own folder.
-            if let Err(e) = win::shell_open(&pstr(&p), &args, &parent(&pstr(&p))) {
+            let pc = gl.get(&id).is_some_and(|g| g.c == "pc");
+            let mut proc = None;
+            if pc {
+                match win::shell_open_process(&pstr(&p), (!args.is_empty()).then_some(args.as_str()), &parent(&pstr(&p))) {
+                    Ok(h) => proc = h,
+                    Err(()) => return Resp::err(500, format!("Could not start '{}'.", name_of(&p))),
+                }
+            } else if let Err(e) = win::shell_open(&pstr(&p), &args, &parent(&pstr(&p))) {
                 return Resp::err(500, format!("Could not start '{}': {e}", name_of(&p)));
             }
-            step_aside();
+            watch_game((id != "rustdos").then(|| id.clone()), proc);
             if id != "rustdos" {
                 add_recent(&id);
             }

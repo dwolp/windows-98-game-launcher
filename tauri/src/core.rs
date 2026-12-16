@@ -188,15 +188,55 @@ pub fn init(home: PathBuf, readonly: bool) {
         home,
     };
     let _ = ST.set(st0);
-    let s0 = read_settings();
-    let get = |k: &str, d: &str| PathBuf::from(s0.get(k).and_then(Value::as_str).unwrap_or(d));
-    *st().paths.write().unwrap() = Paths {
-        rustdos: get("rustdos", r"E:\rust-dos\rust-dos"),
-        launchers: get("launchers", r"E:\rust-dos\Launchers"),
-        library: get("library", r"E:\rust-dos\library"),
-        tracker: get("tracker", r"E:\rust-dos\notes\Game test tracker.md"),
-    };
+    *st().paths.write().unwrap() = paths_from_settings();
+    ensure_kit();
     reload_games();
+}
+
+/// The folders from settings.json; what it doesn't say comes from where Rust-DOS is (found when
+/// settings.json doesn't say either): Launchers, library and notes beside its folder, as in
+/// E:\rust-dos\{rust-dos, Launchers, library, notes}.
+fn paths_from_settings() -> Paths {
+    let s0 = read_settings();
+    let set = |k: &str| s0.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let rustdos = set("rustdos").unwrap_or_else(find_rustdos);
+    let beside = if rustdos.as_os_str().is_empty() { st().home.clone() } else { rustdos.parent().map(Path::to_path_buf).unwrap_or_else(|| rustdos.clone()) };
+    Paths {
+        launchers: set("launchers").unwrap_or_else(|| beside.join("Launchers")),
+        library: set("library").unwrap_or_else(|| beside.join("library")),
+        tracker: set("tracker").unwrap_or_else(|| beside.join("notes").join("Game test tracker.md")),
+        rustdos,
+    }
+}
+
+/// Rust-DOS's folder on a new computer: \rust-dos\rust-dos or \rust-dos beside this app's folder
+/// or at the top of a drive. Empty when it isn't anywhere there (Games Setup > Folders then).
+fn find_rustdos() -> PathBuf {
+    let mut tops: Vec<PathBuf> = st().home.parent().map(|p| vec![p.to_path_buf()]).unwrap_or_default();
+    tops.extend(win::drives().into_iter().filter(|(_, cd, _)| !cd).map(|(root, _, _)| PathBuf::from(root)));
+    tops.iter()
+        .flat_map(|t| [t.join("rust-dos").join("rust-dos"), t.join("rust-dos")])
+        .find(|p| p.join("rust-dos.exe").is_file())
+        .unwrap_or_default()
+}
+
+/// The eXo kit that comes with this app (kit\ beside it, in the zip) goes into a Rust-DOS folder
+/// that has none. Files that are there already stay as they are.
+fn ensure_kit() {
+    let src = st().home.join("kit");
+    let dst = kit();
+    if st().readonly || !src.join("kit.ps1").is_file() || dst.join("kit.ps1").is_file() || !rustdos().join("rust-dos.exe").is_file() {
+        return;
+    }
+    if std::fs::create_dir_all(&dst).is_err() {
+        return;
+    }
+    for e in std::fs::read_dir(&src).into_iter().flatten().flatten() {
+        let to = dst.join(e.file_name());
+        if e.path().is_file() && !to.exists() {
+            let _ = std::fs::copy(e.path(), to);
+        }
+    }
 }
 
 fn kit() -> PathBuf {
@@ -1067,7 +1107,9 @@ fn setup_info() -> Value {
 fn problems() -> Vec<String> {
     let mut out = vec![];
     let rd = rustdos();
-    if !rd.join("rust-dos.exe").is_file() {
+    if rd.as_os_str().is_empty() {
+        out.push("Rust-DOS wasn't found. Show where it is in Games Setup > Folders.".into());
+    } else if !rd.join("rust-dos.exe").is_file() {
         out.push(format!("Rust-DOS isn't in {}.", pstr(&rd)));
     }
     let cs = colls();
@@ -1259,13 +1301,9 @@ fn set_folder(kind: &str, path: &str) -> Result<(), String> {
         return Err(format!("'{kind}'"));
     }
     write_settings(vec![(kind, json!(pstr(&p)))]).map_err(|e| e.to_string())?;
-    {
-        let mut ps = st().paths.write().unwrap();
-        match kind {
-            "rustdos" => ps.rustdos = p,
-            "launchers" => ps.launchers = p,
-            _ => ps.library = p,
-        }
+    *st().paths.write().unwrap() = paths_from_settings();
+    if kind == "rustdos" {
+        ensure_kit();
     }
     reload_games();
     Ok(())
@@ -2170,7 +2208,8 @@ fn post(r: &Req) -> Resp {
     match path {
         "/api/launch" => {
             let (p, args) = if id == "rustdos" {
-                (st().paths.read().unwrap().rustdos_list(), String::new())
+                let list = st().paths.read().unwrap().rustdos_list();
+                (if list.is_file() { list } else { rustdos().join("rust-dos.exe") }, String::new())
             } else {
                 match gl.get(&id) {
                     Some(g) => (PathBuf::from(&g.app), g.args.clone()),

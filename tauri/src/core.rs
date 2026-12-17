@@ -2200,6 +2200,13 @@ fn add_game(data: &Value) -> Result<Value, String> {
         return Err(format!("Rust-DOS couldn't make a profile:\n{}", tail(&out, 1500)));
     }
     let mut text = read_text(&conf).map_err(|e| e.to_string())?;
+    // From CD images: the install goes into the library's C: folder, as Add Game says, not into
+    // Rust-DOS's saves (overlay=true, which a new profile has, sends all the game writes there,
+    // its install too, and the Games page's R would take the install away)
+    if mode != "installed" && text.contains("overlay=true") {
+        text = text.replacen("overlay=true", "overlay=false", 1);
+        write_text(&conf, &text).map_err(|e| e.to_string())?;
+    }
     if prog_kind == "win" && !HAS_WINDOWS.is_match(&text) {
         // The almanac had nothing: start from what make-config gives Windows games
         text = GAME_SECTION.replacen(&text, 1, "[game]\nwindows=builtin").into_owned();
@@ -2248,21 +2255,35 @@ fn own_game(file: &str) -> Option<Game> {
 }
 
 /// After the install from CD images: the programs in the game's C: drive.
+/// Where a profile's drive C: has its files: the game's saves folder first (a profile with
+/// overlay=true writes there, its install too: saves\<profile>\C beside the games folder), then C: itself.
+fn c_dirs(conf: &Path, text: &str) -> Vec<PathBuf> {
+    let saves = conf.parent().and_then(Path::parent).map(|rd| rd.join("saves").join(stem_of(conf)).join("C"));
+    saves.into_iter().chain(c_drive(text)).filter(|d| d.is_dir()).collect()
+}
+
 fn installed_programs(file: &str) -> Result<Value, String> {
-    let conf = own_game(file).and_then(|g| own_profile(&g));
-    let c = conf.and_then(|c| read_text(&c).ok()).and_then(|t| c_drive(&t));
-    match c {
-        Some(c) if c.is_dir() => Ok(scan_game(&pstr(&c), true)?["programs"].clone()),   // the install's own folder, such as C:\GAME
-        _ => Err("The game isn't installed yet: play it once to install it, then set its program.".into()),
+    let conf = own_game(file).and_then(|g| own_profile(&g)).ok_or("That game has no Rust-DOS profile.")?;
+    let text = read_text(&conf).map_err(|e| e.to_string())?;
+    let mut progs: Vec<Value> = vec![];
+    for d in c_dirs(&conf, &text) {
+        for p in scan_game(&pstr(&d), true)?["programs"].as_array().cloned().unwrap_or_default() {   // the install's own folder, such as C:\GAME
+            if !progs.iter().any(|q| s(q, "rel").eq_ignore_ascii_case(s(&p, "rel"))) {
+                progs.push(p);
+            }
+        }
     }
+    if progs.is_empty() {
+        return Err("The game isn't installed yet: play it once to install it, then set its program.".into());
+    }
+    Ok(Value::Array(progs))
 }
 
 /// Put the installed game's program in its profile: a [launch] section that keeps the installer.
 fn set_program(file: &str, rel: &str) -> Result<(), String> {
     let conf = own_game(file).and_then(|g| own_profile(&g)).ok_or("That game has no Rust-DOS profile.")?;
     let text = read_text(&conf).map_err(|e| e.to_string())?;
-    let c = c_drive(&text);
-    if c.as_ref().and_then(|c| program_in(c, rel)).is_none() {
+    if !c_dirs(&conf, &text).iter().any(|c| program_in(c, rel).is_some()) {
         return Err("Pick one of the game's programs.".into());
     }
     let i = text.find(&format!("# {NEEDS_PROGRAM}")).ok_or("The profile has its program already.")?;
@@ -2306,7 +2327,16 @@ fn set_program(file: &str, rel: &str) -> Result<(), String> {
         .cloned()
         .unwrap_or_else(|| "D:".into());
     let folder = lines.iter().find(|l| l.to_uppercase().starts_with("CD ")).map(|l| l[3..].trim().to_string()).unwrap_or_else(|| "\\".into());
-    let setup = lines.last().cloned().unwrap_or_else(|| "SETUP.EXE".into());
+    // the installer: the last line that runs something (not EXIT, a drive or a CD)
+    let setup = lines
+        .iter()
+        .rev()
+        .find(|l| {
+            let u = l.to_uppercase();
+            u != "EXIT" && !u.starts_with("CD ") && !u.starts_with("CD\\") && !(l.len() == 2 && l.ends_with(':')) && !u.starts_with("REM ") && !u.starts_with('@')
+        })
+        .cloned()
+        .unwrap_or_else(|| "SETUP.EXE".into());
     let installer = format!("{drive}{}\\{setup}", folder.trim_end_matches('\\'));
     let rest = if body.is_some() { &tail_[end..] } else { "" };
     let mut new = format!("{}[launch]\ngame=C:\\{}\ninstaller={installer}\n", &text[..i], rel.replace('/', "\\"));

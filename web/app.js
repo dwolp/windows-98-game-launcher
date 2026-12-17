@@ -4233,18 +4233,23 @@ function addGameWizard(prefill = {}, done) {
       if (bad) return msgBox("Add Game", bad.name ? `${esc(bad.name)}: the year is four digits, such as 1998.` : "Give each ticked game a name.", "warn");
       next.disabled = back.disabled = true;
       busy(true);
-      const added = [], failed = [];
+      const added = [], failed = [], ids = [];
       for (const [i, g] of pick.entries()) {
         pg.innerHTML = `<p style="margin-top:0">Adding ${esc(g.name)}...</p><p>Game ${i + 1} of ${pick.length}</p>
           <div class="progbar sunken"><div style="width:${Math.round(i / pick.length * 100)}%"></div></div>`;
-        try { await api("/api/addgame", { dir: st.scan.dir, name: g.name, year: g.year, mode: "disc", discs: g.discs, almanac: st.almanac }); added.push(g.name); }
+        try { const r = await api("/api/addgame", { dir: st.scan.dir, name: g.name, year: g.year, mode: "disc", discs: g.discs, almanac: st.almanac }); added.push(g.name); ids.push(r.id); }
         catch (e) { failed.push(`${esc(g.name)}: ${esc(e.message).replace(/\n/g, "<br>")}`); }
       }
       busy(false);
       W.close();
       await afterSetupChange();
-      const ok = added.length ? `${added.length === 1 ? esc(added[0]) + " is" : added.length + " games are"} in CD Games now.<br><br>Play each once to install it from its CD images. Then set its program in Games Setup, on Your Games.` : "";
-      msgBox("Add Game", ok + (failed.length ? (ok ? "<br><br>" : "") + `These weren't added:<br><br>${failed.join("<br><br>")}` : ""), failed.length ? "warn" : "info");
+      const ok = added.length ? `${added.length === 1 ? esc(added[0]) + " is" : added.length + " games are"} in CD Games now.` : "";
+      const notAdded = failed.length ? `<br><br>These weren't added:<br><br>${failed.join("<br><br>")}` : "";
+      if (added.length) {
+        // the first one's setup now; the others install the first time each is played (Start, Programs, CD Games)
+        const more = added.length > 1 ? `<br><br>The others install the first time you play each: Start, Programs, CD Games.` : "";
+        if (await ask("Add Game", `${ok}${notAdded}<br><br>Install ${esc(added[0])} now? Rust-DOS starts its setup from the CD images.${more}<br><br>When its setup is done, close Rust-DOS, and set the game's program: Games Setup, on Your Games, Set Program.`)) launch(ids[0]);
+      } else msgBox("Add Game", notAdded.slice(8), "warn");
       done?.(await api("/api/setupinfo").catch(() => null));
       return;
     }
@@ -4291,7 +4296,9 @@ function addGameWizard(prefill = {}, done) {
     if (!r) return;
     W.close();
     await afterSetupChange();
-    msgBox("Add Game", `${esc(st.name)} is in ${st.kind === "pc" ? "PC Games" : "CD Games"} now.` + (st.kind === "rd" && st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
+    if (st.kind === "rd" && st.mode === "disc") {
+      if (await ask("Add Game", `${esc(st.name)} is in CD Games now.<br><br>Install it now? Rust-DOS starts its setup from the CD images. Later, Start, Programs, CD Games starts it again.<br><br>When its setup is done, close Rust-DOS, and set the game's program: Games Setup, on Your Games, Set Program.`)) launch(r.id);
+    } else msgBox("Add Game", `${esc(st.name)} is in ${st.kind === "pc" ? "PC Games" : "CD Games"} now.`, "info");
     done?.(await api("/api/setupinfo").catch(() => null));
   };
   W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });

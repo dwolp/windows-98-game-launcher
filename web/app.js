@@ -635,7 +635,8 @@ function renderItems(container, items, view, opts) {
     const d = el("div", "item");
     const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
     if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
-      d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" src="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
+      // a big folder asks for the picture once scrolling rests (loadThumbs), not for each one a scrollbar drag passes
+      d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" ${virt ? "data-src" : "src"}="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
         onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
     } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
       d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div>${lb}`;
@@ -769,7 +770,11 @@ function renderItems(container, items, view, opts) {
     a = Math.max(0, a); b = Math.min(n, b);
     if (!force && a === shown[0] && b === shown[1]) return;
     shown = [a, b];
-    for (const i of drawn) if (i < a || i >= b) { els[i]?.remove(); delete els[i]; drawn.delete(i); }
+    for (const i of drawn) if (i < a || i >= b) {
+      const im = view === "thumbs" && els[i]?.querySelector("img.art[src]");
+      if (im && !im.complete) { im.onerror = null; im.removeAttribute("src"); }   // gone from sight before it came: not wanted now
+      els[i]?.remove(); delete els[i]; drawn.delete(i);
+    }
     if (details) {
       // rows a..b between two spacers as tall as the rows left out
       const sp = (h) => { const tr = el("tr", "vsp"); tr.innerHTML = `<td colspan="${cols.length}" style="height:${h}px;padding:0"></td>`; if (!h) tr.style.display = "none"; return tr; };
@@ -790,6 +795,15 @@ function renderItems(container, items, view, opts) {
       drawn.add(i);
     }
     wrap.appendChild(frag);
+    if (view === "thumbs") { clearTimeout(thumbTimer); if (Date.now() - lastScroll > 100) loadThumbs(); else thumbTimer = setTimeout(loadThumbs, 110); }
+  };
+  // Thumbnails: the pictures of what's drawn, once scrolling has rested for a moment
+  let thumbTimer = 0, lastScroll = 0;
+  const loadThumbs = () => {
+    for (const i of drawn) {
+      const im = els[i]?.querySelector("img[data-src]");
+      if (im) { im.src = im.dataset.src; im.removeAttribute("data-src"); }
+    }
   };
   // bring item i into sight
   const reveal = (i) => {
@@ -807,7 +821,7 @@ function renderItems(container, items, view, opts) {
   if (virt) {
     measure();
     arrange();
-    container.onscroll = () => paint();
+    container.onscroll = () => { lastScroll = Date.now(); paint(); };
     let lastW = container.clientWidth, lastH = container.clientHeight;
     container._ro = new ResizeObserver(() => {
       if (container.clientWidth === lastW && container.clientHeight === lastH) return;

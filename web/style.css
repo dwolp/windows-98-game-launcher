@@ -111,6 +111,11 @@ body:not(.booted) #taskbar { display: none; }
 .appwin.app.max, .appwin.app.full { padding: 0; box-shadow: none; }
 .appwin.active .titlebar { background: linear-gradient(90deg, #000080, #1084d0); color: #fff; }
 .appwin.full .titlebar { display: none; }
+/* as tall as Windows 11's title bar (32px), like Windows 98 with a bigger title bar picked in Display > Appearance */
+.appwin .titlebar { height: 32px; gap: 6px; padding: 0 2px 0 5px; font-size: 15px; }
+.appwin .cbtn { width: 32px; height: 28px; }
+.appwin .cbtn:active .gl { left: 2px; top: 2px; }
+.appwin .cbtn.close { margin-left: 4px; }
 .appwin.app:not(.full) .apparea { margin-top: 1px; }
 .apparea { flex: 1; position: relative; overflow: hidden; background: #000; }
 .titlebar img { flex: none; }
@@ -121,6 +126,9 @@ body:not(.booted) #taskbar { display: none; }
 .cbtn[disabled] .gl { fill: #808080; }
 .cbtn.close { margin-left: 2px; }
 .cbtn[disabled] { color: #808080; text-shadow: 1px 1px #fff; }
+/* Windows Update (showUpdate) */
+.upd .upr { display: flex; justify-content: space-between; padding: 1px 0; }
+.upd .upnew b { color: #800000; }
 .wbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .statusbar { display: flex; gap: 2px; margin-top: 2px; flex: none; }
 .statusbar > div { padding: 0 3px; height: 18px; white-space: nowrap; overflow: hidden;

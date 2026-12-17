@@ -22,8 +22,9 @@
     restore: [[5, 1, 6, 2], [5, 3, 1, 1], [10, 3, 1, 4], [9, 6, 1, 1], [2, 4, 6, 2], [2, 6, 1, 4], [7, 6, 1, 4], [2, 9, 6, 1]],
     close: [[4, 3, 2, 1], [10, 3, 2, 1], [5, 4, 2, 1], [9, 4, 2, 1], [6, 5, 4, 1], [7, 6, 2, 1], [6, 7, 4, 1], [5, 8, 2, 1], [9, 8, 2, 1], [4, 9, 2, 1], [10, 9, 2, 1]],
   };
-  const glyph = (k) => `<svg class="gl" width="16" height="14" viewBox="0 0 16 14" shape-rendering="crispEdges">${GL[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
-  shell.innerHTML = (app ? `<div class="titlebar"><img src="win98/icons/user-105-16.ico" width="16" height="16" alt="" draggable="false"><span class="tt">Windows 98 SE</span>
+  // drawn at twice Windows 98's size (the bar is as tall as Windows 11's), so every line stays sharp
+  const glyph = (k) => `<svg class="gl" width="32" height="28" viewBox="0 0 16 14" shape-rendering="crispEdges">${GL[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
+  shell.innerHTML = (app ? `<div class="titlebar"><img src="win98/icons/user-105-32.ico" width="24" height="24" alt="" draggable="false"><span class="tt">Windows 98 SE</span>
       <button class="btn cbtn mn" tabindex="-1" title="Minimize">${glyph("min")}</button><button class="btn cbtn mx" tabindex="-1" title="Maximize">${glyph("max")}</button>
       <button class="btn cbtn close" tabindex="-1" title="Close">${glyph("close")}</button></div>` : "") + `<div class="apparea"></div>`;
   document.body.appendChild(shell);

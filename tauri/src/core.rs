@@ -1421,8 +1421,24 @@ fn notices() -> Value {
             l[l.len().saturating_sub(30)..].iter().map(|s| s.to_string()).collect()
         })
         .unwrap_or_default();
-    json!({"latest": latest, "installed": installed_v, "log": log})
+    // eXo's collections: the version eXo's updater keeps (eXoDOS has one; the Windows collections don't)
+    let exo: Vec<Value> = colls()
+        .iter()
+        .map(|c| {
+            let v = std::fs::read_to_string(c.root.join("eXo").join("Update").join("ver").join("ver.txt"))
+                .map(|s| s.trim().trim_start_matches("Version").trim().to_string())
+                .unwrap_or_default();
+            json!({"key": c.key, "name": c.name, "version": v})
+        })
+        .collect();
+    json!({"latest": latest, "installed": installed_v, "log": log, "exo": exo})
 }
+
+/// The web pages Windows Update may open (only these: the page can't ask for any other address).
+const WEB_PAGES: [(&str, &str); 2] = [
+    ("exo", "https://www.retro-exo.com/"),
+    ("rustdos", "https://github.com/dividebysandwich/rust-dos/releases"),
+];
 
 // ------------------------------------------------------- Games Setup
 
@@ -2560,6 +2576,15 @@ fn post(r: &Req) -> Resp {
             let kind = data.get("kind").and_then(Value::as_str).unwrap_or("x");
             let Some(f) = game_file(kind, &id, s(&data, "p")) else { return Resp::err(404, "Cannot find that file.") };
             match open_with_windows(&f, None) {
+                Ok(()) => Resp::json(200, json!({"ok": true})),
+                Err(e) => Resp::err(500, e),
+            }
+        }
+        "/api/web" => {
+            let Some((_, url)) = WEB_PAGES.iter().find(|(k, _)| Some(*k) == data.get("page").and_then(Value::as_str)) else {
+                return Resp::err(404, "no such page");
+            };
+            match win::shell_open(url, "", "") {
                 Ok(()) => Resp::json(200, json!({"ok": true})),
                 Err(e) => Resp::err(500, e),
             }

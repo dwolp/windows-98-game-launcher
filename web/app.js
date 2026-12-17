@@ -1664,13 +1664,29 @@ function showAbout() {
   dialog("About Windows 98", `<div class="msg">${img("winlogo")}<div class="t"><b>Microsoft (R) Windows 98</b><br>4.10.2222 A (Second Edition)<br>for your old games<br><br>${counts}<br><br>Double-click a game to play it. For help, press F1.</div></div>`,
     [["OK", null, true]], { w: 420 });
 }
+// Windows Update: what's installed of Rust-DOS and eXo's collections, and where their updates are
+// (the pages open in your web browser; only the two addresses core.rs knows)
 async function showUpdate() {
-  if (!RUSTDOS_OK) return msgBox("Windows Update", "Windows Update keeps Rust-DOS up to date, and Rust-DOS isn't set up on this computer.<br><br>To play eXo's games in Rust-DOS, show where it is in Control Panel > Games Setup > Folders.", "info");
   let n = NOTICES;
   try { n = await api("/api/notices"); } catch {}
-  const up = n.latest && n.installed && newer(n.latest, n.installed);
-  msgBox("Windows Update", `Rust-DOS ${esc(n.installed || "?")} is installed.<br>The newest release is ${esc(n.latest || "?")}.<br><br>` +
-    (up ? "Download it from github.com/dividebysandwich/rust-dos/releases." : "You have the newest version."), up ? "warn" : "info");
+  const up = RUSTDOS_OK && n.latest && n.installed && newer(n.latest, n.installed);
+  const rd = !RUSTDOS_OK
+    ? `Rust-DOS isn't set up on this computer. To play eXo's games in it, show where it is in Control Panel &gt; Games Setup &gt; Folders.`
+    : `Installed: <b>${esc(n.installed || "unknown")}</b><br>Newest release: <b>${esc(n.latest || "unknown")}</b><br><br>` +
+      (up ? "A newer Rust-DOS is out. Download it from its releases page." : n.latest ? "You have the newest version." : "Rust-DOS tells which version is newest once it has run.");
+  const exo = (n.exo || []).map((c) => `<div class="upr"><span>${esc(c.name)}</span>${c.version ? `<b>${esc(c.version)}</b>` : "<span>not recorded</span>"}</div>`).join("") ||
+    "<div>No eXo collection is set up.</div>";
+  const W = dialog("Windows Update", `<div class="dlgbody upd">
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">${img("update", 32)}<div>Windows Update tells you what's installed and where the updates are.</div></div>
+    <fieldset><legend>Rust-DOS</legend><div class="${up ? "upnew" : ""}">${rd}</div>
+      ${RUSTDOS_OK ? `<div style="text-align:right;margin-top:8px"><button class="btn wrd"><span>Rust-DOS <u>R</u>eleases...</span></button></div>` : ""}</fieldset>
+    <fieldset style="margin-top:8px"><legend>eXo's collections</legend>${exo}
+      <div style="margin-top:8px">eXo's updates and news are on eXo's website.</div>
+      <div style="text-align:right;margin-top:8px"><button class="btn wexo"><span><u>e</u>Xo's Website...</span></button></div></fieldset>
+  </div>`, [["Close", null, true]], { w: 400, icon: "update" });
+  const web = (page) => api("/api/web", { page }).catch((e) => msgBox("Windows Update", esc(e.message || String(e)), "error"));
+  $(".wrd", W.body)?.addEventListener("click", () => web("rustdos"));
+  $(".wexo", W.body).addEventListener("click", () => web("exo"));
 }
 function showRun() {
   const W = dialog("Run", `<div class="dlgbody"><div style="display:flex;gap:14px">${img("run")}<div style="padding-top:2px">Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.</div></div>
@@ -2756,6 +2772,7 @@ function demo() {
   if (d === "welcome") showWelcome();
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
+  if (d === "update") showUpdate();
   if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
   if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
   if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
@@ -3410,8 +3427,9 @@ function helpBooks() {
         <li>A hidden collection isn't shown. Open Games Setup, select it on the Collections tab, and click <b>Show</b>.</li>
         <li>To read the games lists again, click <b>Refresh</b> on a folder's <b>View</b> menu.</li></ul>
         ${go("setup", "Games Setup")}` },
-      ...(rd ? [{ id: "update", t: "Getting the newest Rust-DOS", kw: ["Windows Update", "updating Rust-DOS", "new version"], html: `
-        <p>Windows Update, at the top of the Start menu, tells you if a newer Rust-DOS is out.</p>${go("update", "Windows Update")}` }] : []),
+      { id: "update", t: "Getting updates", kw: ["Windows Update", "updating Rust-DOS", "updating eXo", "new version", "eXo's website"], html: `
+        <p>Windows Update, at the top of the Start menu, shows which versions you have${rd ? " and tells you if a newer Rust-DOS is out" : ""}.</p>
+        <p>Its buttons open ${rd ? "Rust-DOS's releases page and " : ""}eXo's website in your web browser, where the updates are.</p>${go("update", "Windows Update")}` },
     ] },
   ];
 }

@@ -96,6 +96,7 @@ VIEWS = {
     "bigdetails": ("bigdetails", 2.0, True),
     "biglist": ("biglist", 2.0, True),
     "saves": ("saves", 1.5, True),
+    "update": ("update", 1.5, True),
     "startover":  ("startover", 1.5, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),

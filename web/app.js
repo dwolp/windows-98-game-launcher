@@ -2352,7 +2352,7 @@ async function toggleFullScreen() {
 }
 
 // ------------------------------------------------------------------ Properties > Rust-DOS
-// Where the game plays, kept in the kit's games list (exo-kit\games.txt and friends).
+// Where the game plays, kept in the kit's games list (kit\games.txt and friends).
 // Properties > Saves: what eXo keeps of an eXoDOS game (eXoDOS\!save\<game>.zip, the files changed since it was
 // installed), and Keep Saves Now / Restore / Delete, as eXo's own uninstall and install do them.
 function savesTab(g) {
@@ -2419,7 +2419,7 @@ function rustTab(g, W) {
           <div>Rust-DOS <u>s</u>ettings for this game:</div>
           <input class="field set" style="width:100%;margin-top:3px" spellcheck="false" placeholder="e.g. win32_depth=8; fullscreen=true">
         </fieldset>` : ""}
-        <div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in exo-kit\\${esc(k.list)}.</div>`;
+        <div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in kit\\${esc(k.list)}.</div>`;
       if (g.c === "w9x") $(".set", p).value = k.settings;
       const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
         settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
@@ -3111,7 +3111,7 @@ async function showGamesSetup(tab = 0) {
       <div class="setpath"><input class="field" readonly value="${esc(info[kind])}">${btnHtml("B&rowse...", "br-" + kind)}</div>${ok === undefined ? "" : `<div class="sub">${ok}</div>`}</fieldset>`;
     p.insertAdjacentHTML("beforeend",
       row("rustdos", "Rust-DOS (if you use it)", "The folder with rust-dos.exe in it.",
-        !info.rustdos ? "Not set: eXo's games start eXo's way." : info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " So is the eXo + Rust-DOS kit." : " The eXo + Rust-DOS kit isn't (exo-kit).") : "There's no rust-dos.exe there.") +
+        !info.rustdos ? "Not set: eXo's games start eXo's way." : info.rustdosOk ? "rust-dos.exe is there." + (info.kitOk ? " The eXo + Rust-DOS kit is in this desktop's kit folder." : " The eXo + Rust-DOS kit is missing (kit folder).") : "There's no rust-dos.exe there.") +
       row("launchers", "Your games", "Where the launchers of the games you add go.") +
       row("library", "Library", "Where games install to from their CD images.") +
       `<div class="setbtns">${btnHtml("&Start Over...", "reset")}</div>`);
@@ -3163,7 +3163,7 @@ async function firstRunWizard() {
         <label class="wizopt"><input type="radio" name="rdm" value="exo" ${st.useRd ? "" : "checked"}><span>e<u>X</u>o's way, as eXo's own launcher starts them (in DOSBox)</span></label>
         <label class="wizopt"><input type="radio" name="rdm" value="rd" ${st.useRd ? "checked" : ""}><span>In <u>R</u>ust-DOS, where it can. Pick the folder with rust-dos.exe in it:</span></label>
         <div class="setpath" style="margin-left:22px"><input class="field rd" value="${esc(st.rustdos)}">${btnHtml("B&rowse...", "br")}</div>
-        <p style="margin:12px 0 0 22px">The eXo + Rust-DOS kit, which starts eXo's games in Rust-DOS, lives in its exo-kit folder. If it has none, Setup puts in the one that comes with this desktop.</p>
+        <p style="margin:12px 0 0 22px">The eXo + Rust-DOS kit, which starts eXo's games in Rust-DOS, is this desktop's kit folder. If Rust-DOS's folder has an older one (exo-kit), its settings, lists and saves come along.</p>
         <p style="margin-top:12px">You can change this later in Control Panel > Games Setup.</p>`;
       const sync = () => { $(".rd", pg).disabled = $(".br", pg).disabled = !st.useRd; };
       $$("input[name=rdm]", pg).forEach((r) => { r.onchange = () => { st.useRd = r.value === "rd"; sync(); if (st.useRd) $(".rd", pg).focus(); }; });
@@ -3217,7 +3217,7 @@ async function firstRunWizard() {
       const r = await setupCall("/api/folder", { kind: "rustdos", path: st.rustdos.trim() });
       if (!r) return;
       st.kitOk = r.kitOk;
-      if (!r.kitOk) return msgBox("Windows 98 Game Launcher Setup", "The eXo + Rust-DOS kit couldn't be put in Rust-DOS's folder (exo-kit). eXo's games won't start in Rust-DOS without it.", "warn");
+      if (!r.kitOk) return msgBox("Windows 98 Game Launcher Setup", "The eXo + Rust-DOS kit isn't in this desktop's kit folder. eXo's games won't start in Rust-DOS without it.", "warn");
     } else if (step === 2) {
       const missing = SETUP_COLLS.find(([k]) => st.colls[k].on && !st.colls[k].root);
       if (missing) return msgBox("Windows 98 Game Launcher Setup", `Pick the folder ${missing[1]} is in, or untick it.`, "warn");

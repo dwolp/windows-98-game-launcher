@@ -1,0 +1,18 @@
+# Which eXoWin3x games start in Rust-DOS. After editing, run "3 Apply Win3x games list.bat".
+#
+#   *            every eXoWin3x game, including ones you install later
+#   -Name        never this game: it plays in eXo's DOSBox
+#   Name         this game (only needed without *)
+#
+# Names are eXo's, as in LaunchBox, with the year ("SkiFree (1991)"), or the
+# game's folder name in eXoWin3x\!win3x ("SkiFree").
+# Hold Shift while a game starts to play it in eXo's DOSBox that time.
+#
+# The first time a game starts, Rust-DOS turns eXo's DOSBox setup for it into a
+# Rust-DOS game profile, used from then on. Change its settings in Rust-DOS
+# while it plays (F2 saves them to the profile).
+
+*
+
+# Games that don't work well in Rust-DOS go here, e.g.
+# -Some Game (1993)

@@ -11,3 +11,10 @@ __pycache__/
 plays.json
 dist/
 Windows 98 SE.exe
+
+# The kit's own state: its settings, your games lists, profile maps, logs and cache (game drives with saves)
+kit/*
+!kit/kit.ps1
+!kit/README.txt
+!kit/*.bat
+!kit/defaults/

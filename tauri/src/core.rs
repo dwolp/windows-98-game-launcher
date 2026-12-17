@@ -33,11 +33,13 @@ pub struct Paths {
 }
 
 impl Paths {
+    /// The eXo + Rust-DOS kit: this app's kit\ folder (until 2026-12-17 it lived in Rust-DOS's folder,
+    /// as exo-kit\). Without Rust-DOS there's none to use.
     fn kit(&self) -> PathBuf {
         if self.rustdos.as_os_str().is_empty() {
             return PathBuf::from("<no Rust-DOS>"); // a name no file can have
         }
-        self.rustdos.join("exo-kit")
+        st().home.join("kit")
     }
     fn rustdos_list(&self) -> PathBuf {
         self.rustdos.parent().unwrap_or(&self.rustdos).join("rust-dos (games list).bat")
@@ -219,21 +221,48 @@ fn paths_from_settings() -> Paths {
     }
 }
 
-/// The eXo kit that comes with this app (kit\ beside it, in the zip) goes into a Rust-DOS folder
-/// that has none. Files that are there already stay as they are.
+/// The eXo kit is this app's kit\ folder. With Rust-DOS set:
+/// - the first time, what the kit had in Rust-DOS's folder (exo-kit\, where it lived until 2026-12-17)
+///   comes along: kit.ini, the games lists, profile maps, play log and cache\ (the eXoWin9x games'
+///   C: drives, with their saves). The old folder is only read.
+/// - what's still missing comes from kit\defaults (a fresh kit.ini, games lists with *)
+/// - kit.ini's rustdos= says where Rust-DOS is (kit.ps1 reads it)
+/// - the hooks in eXo's games name kit.ps1 by its full path: when the kit is somewhere new (moved
+///   from exo-kit\, or this folder was moved), each collection's games get them again
 fn ensure_kit() {
-    let src = st().home.join("kit");
-    let dst = kit();
-    if st().readonly || !src.join("kit.ps1").is_file() || dst.join("kit.ps1").is_file() || !rustdos().join("rust-dos.exe").is_file() {
+    let k = st().home.join("kit");
+    let rd = rustdos();
+    if st().readonly || rd.as_os_str().is_empty() || !k.join("kit.ps1").is_file() || !rd.join("rust-dos.exe").is_file() {
         return;
     }
-    if std::fs::create_dir_all(&dst).is_err() {
-        return;
+    let old = rd.join("exo-kit");
+    if !k.join("kit.ini").is_file() && old.join("kit.ini").is_file() {
+        copy_missing(&old, &k);
     }
-    for e in std::fs::read_dir(&src).into_iter().flatten().flatten() {
-        let to = dst.join(e.file_name());
-        if e.path().is_file() && !to.exists() {
-            let _ = std::fs::copy(e.path(), to);
+    copy_missing(&k.join("defaults"), &k);
+    let ini = kit_ini();
+    if !ini.get("rustdos").is_some_and(|v| same_path(Path::new(v), &rd)) {
+        let _ = edit_kit_ini("rustdos", &pstr(&rd));
+    }
+    if !ini.get("kitdir").is_some_and(|v| same_path(Path::new(v), &k)) {
+        for key in coll_paths().keys() {
+            run_apply(key);
+        }
+        let _ = edit_kit_ini("kitdir", &pstr(&k));
+    }
+}
+
+/// Files and folders of `from` that `to` doesn't have, copied (what's there already stays)
+fn copy_missing(from: &Path, to: &Path) {
+    let _ = std::fs::create_dir_all(to);
+    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if src.is_dir() {
+            if e.file_name() != "defaults" {
+                copy_missing(&src, &dst);
+            }
+        } else if !dst.exists() {
+            let _ = std::fs::copy(&src, &dst);
         }
     }
 }
@@ -327,7 +356,7 @@ fn kit_ok() -> bool {
 /// the kit's kit.ini (its bats and other desktops use them too); without, in settings.json.
 fn coll_paths() -> HashMap<&'static str, String> {
     let mut out = HashMap::new();
-    if kit_ok() {
+    if kit_ok() && kit().join("kit.ini").is_file() {
         let ini = kit_ini();
         for key in KEYS {
             if let Some(v) = ini.get(kit_key(key)).filter(|v| !v.is_empty()) {
@@ -1198,7 +1227,7 @@ fn list_extras(g: &Game, sub: &str) -> Option<Value> {
 }
 
 // ------------------------------------------- where a game plays (the kit)
-// Mirrors exo-kit\kit.ps1: a game goes to Rust-DOS when the kit's hook is in place
+// Mirrors kit\kit.ps1: a game goes to Rust-DOS when the kit's hook is in place
 // and its games list wants it; otherwise eXo starts it in DOSBox(-X).
 
 const MARKER: &str = "eXo + Rust-DOS kit";
@@ -2729,7 +2758,7 @@ fn post(r: &Req) -> Resp {
         "/api/reset" => {
             // Games Setup > Start Over: forget the folders, the collections shown, the PC games and that
             // Setup was done, so the next start runs Setup. The collection folders live in the kit's kit.ini,
-            // so they're emptied there too (every desktop using that Rust-DOS has to add them again).
+            // so they're emptied there too.
             if kit().join("kit.ini").is_file() {
                 for key in KEYS {
                     if let Err(e) = edit_kit_ini(kit_key(key), "") {

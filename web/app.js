@@ -1211,7 +1211,7 @@ const OPEN_FOLDERS = new Set();
 const VIEWS = [["large", "Lar&ge Icons"], ["small", "S&mall Icons"], ["list", "&List"], ["details", "&Details"], ["thumbs", "T&humbnails"]];
 const TB = { back: 0, forward: 1, up: 28, cut: 5, copy: 6, paste: 7, undo: 8, del: 10, props: 15, views: 20 };
 
-// explore: open with the Folders bar (Explore, Windows Explorer), else as View > Explorer Bar > Folders was left
+// explore: open with the Folders bar (Explore, Windows Explorer), else as View > Explorer Bar was left
 function openFolder(node, { explore = false } = {}) {
   const W = createWindow({ title: nodeName(node), icon: nodeIcon(node, true), w: explore ? 860 : 780, h: 520 });
   const st = { node, back: [], fwd: [], view: store.get("view", "large"), sort: "t", desc: false, web: store.get("webview", true),
@@ -1250,7 +1250,9 @@ function openFolder(node, { explore = false } = {}) {
   sepb(); tbtn("undo", "Undo", () => {}).classList.add("dis");
   sepb(); tbtn("del", "Delete", () => {}).classList.add("dis");
   tbtn("props", "Properties", () => { const it = list?.selected(); if (it?.kind === "game") showProps(it.g); else showFolderProps(st.node); });
-  sepb(); tbtn("views", "Views", (e, b) => { const r = b.getBoundingClientRect(); openMenu(viewItems(), r.left, r.bottom); }, true);
+  // Views: the views, and below them whether uninstalled games are shown (as on the View menu)
+  sepb(); tbtn("views", "Views", (e, b) => { const r = b.getBoundingClientRect();
+    openMenu([...viewItems(), { sep: true }, { label: "Show &Uninstalled Games", check: showAll, action: () => setShowAll(!showAll) }], r.left, r.bottom); }, true);
   const viewItems = () => VIEWS.map(([v, l]) => ({ label: l, radio: st.view === v, action: () => setView(v) }));
   const setView = (v) => { st.view = v; store.set("view", v); render(); };
   const describe = (it) => {
@@ -1508,8 +1510,8 @@ function openFolder(node, { explore = false } = {}) {
     View: () => [
       { label: "&Toolbars", sub: () => [{ label: "&Standard Buttons", check: true, disabled: true }, { label: "&Address Bar", check: true, disabled: true }] },
       { label: "Status &Bar", check: true, disabled: true },
-      { label: "&Explorer Bar", sub: () => [{ label: "&Search", disabled: true }, { label: "&Favorites", disabled: true },
-        { label: "&History", disabled: true }, { label: "F&olders", check: st.tree, action: () => setTree(!st.tree) }] },
+      // the Folders tree on or off (Windows 98's other Explorer bars, Search, Favorites, History, aren't here)
+      { label: "&Explorer Bar", check: st.tree, action: () => setTree(!st.tree) },
       { sep: true },
       { label: "As &Web Page", check: st.web, action: () => { st.web = !st.web; store.set("webview", st.web); fitWeb(); } },
       { sep: true },
@@ -2816,6 +2818,10 @@ function demo() {
   if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
   if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
   if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
+  if (d === "viewsmenu") {
+    const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
+    setTimeout(() => $$(".tbbtn", W.body).find((b) => b.textContent.startsWith("Views"))?.click(), 100);
+  }
   if (d === "filter" || d === "allgames") {
     showAll = true; applyFilter(); store.set("view", "details");
     const W = openFolder(d === "filter" ? child(ROOT, { type: "coll", c: "dos" }) : child(ROOT, { type: "all" }));

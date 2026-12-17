@@ -1377,10 +1377,22 @@ fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()
 /// The kit's apply for that collection (what "1 Apply games list.bat" runs), hidden.
 /// Applies wait in a queue, one at a time (Setup adds several collections in a row).
 fn run_apply(c: &str) {
+    queue_apply(c.to_string());
+}
+
+/// The kit's apply for one game only (its launch folder), after Properties changed it
+fn run_apply_game(g: &Game) {
+    queue_apply(format!("{}\n{}", g.c, parent(&g.app)));
+}
+
+/// A queue entry is a collection key, or "key\nlaunch folder" for one game
+fn queue_apply(entry: String) {
     {
         let mut q = st().apply_queue.lock().unwrap();
-        if !q.iter().any(|x| x == c) {
-            q.push(c.to_string());
+        let (c, _) = entry.split_once('\n').unwrap_or((&entry, ""));
+        // a whole-collection apply waiting already covers the game
+        if !q.iter().any(|x| *x == entry || x == c) {
+            q.push(entry.clone());
         }
         let mut a = st().apply.lock().unwrap();
         if a.0 {
@@ -1407,10 +1419,13 @@ fn run_apply(c: &str) {
                 pr.1 = 0;
                 pr.2 = 0;
             }
-            let child = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-                .arg(kit().join("kit.ps1"))
-                .arg(apply_cmd(&next))
+            let (key, game) = next.split_once('\n').unwrap_or((&next, ""));
+            let mut cmd = std::process::Command::new("powershell");
+            cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(kit().join("kit.ps1")).arg(apply_cmd(key));
+            if !game.is_empty() {
+                cmd.arg(game);
+            }
+            let child = cmd
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .creation_flags(0x0800_0000)
@@ -1462,7 +1477,7 @@ fn run_apply(c: &str) {
 }
 
 fn coll_short(key: &str) -> &'static str {
-    match key {
+    match key.split('\n').next().unwrap_or(key) {
         "w9x" => "eXoWin9x",
         "dos" => "eXoDOS",
         _ => "eXoWin3x",
@@ -2653,7 +2668,7 @@ fn post(r: &Req) -> Resp {
             if let Err(e) = edit_list(g, rust, set) {
                 return Resp::err(500, format!("OSError: {e}"));
             }
-            run_apply(&g.c);
+            run_apply_game(g); // only this game: the rest of its collection is as it was
             Resp::json(200, json!({"ok": true}))
         }
         "/api/openfile" => {

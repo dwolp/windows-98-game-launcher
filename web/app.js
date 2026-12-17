@@ -1709,7 +1709,7 @@ function showProps(g) {
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
   const rt = isExo(g) && KIT_OK, sv = g.c === "dos";
-  tabbed(W, ["General", "Description", ...(sv ? ["Saves"] : []), ...(rt ? ["Rust-DOS"] : [])], [
+  tabbed(W, ["General", "Description", ...(sv ? ["Saves"] : []), ...(rt ? ["Plays in"] : [])], [
     (p) => {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(gameIcon(g))}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
@@ -2405,17 +2405,22 @@ function rustTab(g, W) {
       if (g.c === "w9x") $(".set", p).value = k.settings;
       const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
         settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
-      const first = JSON.stringify(state());
+      let first = JSON.stringify(state());
       const applyBtn = $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply");
       const changed = () => { if (applyBtn) applyBtn.disabled = JSON.stringify(state()) === first; };
       for (const i of $$("input,select", p)) { i.oninput = changed; i.onchange = changed; }
       W.applyRust = async () => {
         if (JSON.stringify(state()) === first) return;
+        document.body.classList.add("hourglass");
         try {
           await api("/api/runs", { id: g.id, ...state() });
-          await showApplyProgress();
-        } catch (e) { msgBox("Rust-DOS", esc(e.message), "error"); }
+          await waitApplyQuietly();
+        } catch (e) { msgBox("Plays in", esc(e.message), "error"); }
+        document.body.classList.remove("hourglass");
         await loadGames(); refreshAll();
+        // Apply (the window stays open): show where it starts now
+        const ng = GAMES.find((x) => x.id === g.id);
+        if (ng && WINS.has(W)) { $(".now", p).textContent = RUNS_TEXT(ng) || "(not installed)"; first = JSON.stringify(state()); changed(); }
       };
     }).catch((e) => { p.textContent = e.message; });
   };
@@ -3232,7 +3237,7 @@ const WELCOME_TOPICS = [
     text: "Right-click an eXo game for Uninstall or Configure: eXo's setup menu, with the game's settings. With Rust-DOS you could also try it there: show where Rust-DOS is in Games Setup, on the Folders tab.<br><br>Click here to open Games Setup.",
     noRdAction: () => showGamesSetup(2) },
   { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000", rd: true,
-    text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Rust-DOS tab with its settings.<br><br>Click here to see the play log.",
+    text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Plays in tab to choose where it starts, with its settings.<br><br>Click here to see the play log.",
     action: () => showPlayLog() },
 ];
 const welcomeText = () => `Windows 98 SE plays your old games: your eXo collections${RUSTDOS_OK ? ", in Rust-DOS where they can," : ""} and games of your own. Point to a topic on the left to find out more, or click it to start.`;
@@ -3280,6 +3285,19 @@ function showWelcome() {
 // Games Setup's progress window: the eXo + Rust-DOS kit switching a collection's games to Rust-DOS
 // (its games lists decide which), which goes on in the background. Hide closes the window, not the work.
 let APPLY_W = null;
+// One game's switch (Properties > Plays in) takes the kit a second: no window, unless it has to
+// wait behind a whole collection's apply, or fails
+async function waitApplyQuietly() {
+  const t0 = Date.now();
+  for (;;) {
+    const s = await api("/api/applystatus").catch(() => null);
+    if (!s) return;
+    if (!s.busy) { if (s.error) msgBox("Plays in", "Switching the game failed:<br><br>" + esc(s.error), "error"); return; }
+    if (s.total > 1 || Date.now() - t0 > 4000) return showApplyProgress();
+    await new Promise((r) => setTimeout(r, 150));
+  }
+}
+
 function showApplyProgress(demo) {
   if (APPLY_W && WINS.has(APPLY_W)) { APPLY_W.activate(); return APPLY_W.done; }
   const W = createWindow({ title: "Games Setup", icon: "gamesetup", w: 400, h: 100, dialog: true, resizable: false });

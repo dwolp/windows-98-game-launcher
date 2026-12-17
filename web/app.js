@@ -2951,12 +2951,13 @@ function demo() {
       setTimeout(() => { toggleStart(); setTimeout(() => $$(".menu.start .row")[2].onclick(), 150); }, 100);
     }
   }
-  if (d === "addpc") { const W = addGameWizard({ dir: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application" }); setTimeout(() => { $(".next", W.body).click(); setTimeout(() => { const r = $("input[value=native]", W.body); if (r) { r.checked = true; r.onchange(); } }, 600); }, 100); }
+  if (d === "addpc") { const W = addGameWizard({ dir: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application", kind: "pc" }); setTimeout(() => $(".next", W.body).click(), 100); }
+  if (d === "addkind") addGameWizard({});
   if (d === "setup") showGamesSetup();
   if (d === "setupgames") showGamesSetup(1);
   if (d === "setupfolders") showGamesSetup(2);
   if (d === "browse") browseFolder("Pick the game's folder.", "E:\\rust-dos\\library\\Viper Racing");
-  if (d === "addgame") { const W = addGameWizard({ dir: "E:\\rust-dos\\library\\Viper Racing" }); setTimeout(() => $(".next", W.body).click(), 100); }
+  if (d === "addgame") { const W = addGameWizard({ dir: "E:\\rust-dos\\library\\Viper Racing", kind: "rd" }); setTimeout(() => $(".next", W.body).click(), 100); }
   if (d === "startgame") {
     toggleStart();
     setTimeout(() => { $$(".menu.start .row")[1].onclick(); setTimeout(() => { $$(".menu")[1].querySelector(".row").onclick();
@@ -3808,19 +3809,56 @@ function browseFolder(text, start = "") {
 
 // Add Game: three pages, with the picture of the Windows 98 Install Program wizard
 function addGameWizard(prefill = {}, done) {
+  // kind: rd (an old game for Rust-DOS) or pc (a Windows game for this PC); each has its own pages.
   // split: a folder with several games' CD images, each added as its own game (many: their names, years, ticks)
-  const st = { dir: prefill.dir || "", scan: null, name: "", year: "", mode: "installed", program: "", almanac: true, split: false, many: [] };
-  const splitting = () => step === 1 && st.split;
-  let step = 0;
+  const st = { kind: prefill.kind || (RUSTDOS_OK ? "rd" : "pc"), dir: prefill.dir || "", scan: null, name: "", year: "", mode: "installed",
+    program: "", almanac: true, many: [], several: false, pcs: [] };   // several, pcs: a folder of several PC games, one a subfolder
+  let page = "kind";
+  const hist = [];
   const W = createWindow({ title: "Add Game", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
   W.body.innerHTML = `<div class="wiz"><img class="wizpic" src="${W98}bitmaps/appwiz-5000.png" alt=""><div class="wizpage"></div></div>
     <div class="etched" style="margin:0 11px"></div><div class="btnrow" style="padding-top:11px">${btnHtml("< &Back", "back")}${btnHtml("&Next >", "next default")}<span style="width:6px"></span>${btnHtml("Cancel", "cancel")}</div>`;
   const pg = $(".wizpage", W.body), back = $(".back", W.body), next = $(".next", W.body);
   $(".cancel", W.body).onclick = () => W.close();
+  const go = (p) => { hist.push(page); page = p; draw(); };
+  const progs = () => (st.kind === "pc" ? st.scan.programs.filter((x) => x.kind !== "dos") : st.scan.programs);
+  const kindText = (x) => (x.kind === "win" ? "Windows 98" : x.kind === "modern" ? "newer Windows" : "MS-DOS");
+  const nameRows = () => `<div class="kv"><div><u>N</u>ame:</div><input class="field nm" value="${esc(st.name)}"><div><u>Y</u>ear:</div><input class="field yr" value="${esc(st.year)}" style="width:60px"></div>`;
+  const progList = (rows) => `<select class="field prog" size="${rows}">${progs().map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}${st.kind === "rd" ? `  (${kindText(x)})` : ""}</option>`).join("")}</select>`;
+  const wireName = () => {
+    $(".nm", pg).oninput = (e) => { st.name = e.target.value; };
+    $(".yr", pg).oninput = (e) => { st.year = e.target.value; };
+    $(".prog", pg).onchange = (e) => { st.program = e.target.value; };
+  };
+  // Rust-DOS can't start a program for a newer Windows than 98: offer to add it for this PC instead
+  const toPC = async (why) => {
+    if (!(await ask("Add Game", `${why}<br><br>Add it as a Windows game for this PC instead?`))) return false;
+    st.kind = "pc"; st.mode = "native";
+    if (!progs().some((x) => x.rel === st.program)) st.program = progs()[0]?.rel || "";
+    go("pc");
+    return true;
+  };
   const draw = () => {
-    back.disabled = step === 0;
-    $("span", next).innerHTML = step === 2 || splitting() ? "Finish" : "<u>N</u>ext &gt;";
-    if (splitting()) {
+    back.disabled = !hist.length;
+    $("span", next).innerHTML = ["finish", "split", "pcmany"].includes(page) ? "Finish" : "<u>N</u>ext &gt;";
+    if (page === "kind") {
+      pg.innerHTML = `<p style="margin-top:0">What kind of game are you adding?</p>
+        <label class="wizopt"><input type="radio" name="k" value="rd" ${st.kind === "rd" ? "checked" : ""} ${RUSTDOS_OK ? "" : "disabled"}><b>An old game for Rust-DOS</b></label>
+        <div style="margin:0 0 12px 20px">From its CD images (.cue, .iso, .chd), or installed already: an MS-DOS, Windows 3.1, 95 or 98 game.${RUSTDOS_OK ? "" : " Needs Rust-DOS: set its folder in Games Setup, on Folders."}</div>
+        <label class="wizopt"><input type="radio" name="k" value="pc" ${st.kind === "pc" ? "checked" : ""}><b>A Windows game for this PC</b></label>
+        <div style="margin:0 0 0 20px">A newer game, installed on this PC already. It starts on this PC's own Windows, not in Rust-DOS.</div>`;
+      $$("input[name=k]", pg).forEach((r) => { r.onchange = () => { st.kind = r.value; }; });
+    } else if (page === "folder") {
+      pg.innerHTML = `<p style="margin-top:0">Type the location of the game's folder, or click Browse.</p>
+        <p>${st.kind === "rd" ? "The folder holds the game's CD images, or the game installed already. A folder with the CD images of several games adds each as its own game."
+          : "The folder the game is installed in, such as one in Program Files."}</p>
+        <p style="margin-top:22px"><u>F</u>older:</p><div class="setpath"><input class="field dir" value="${esc(st.dir)}">${btnHtml("B&rowse...", "br")}</div>` +
+        (st.kind === "pc" ? `<label class="wizopt" style="margin-top:12px"><input type="checkbox" class="sev" ${st.several ? "checked" : ""}>It's a folder of several games: look in its subfolders</label>` : "");
+      if (st.kind === "pc") $(".sev", pg).onchange = (e) => { st.several = e.target.checked; };
+      $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the game's folder.", st.dir); if (p) { st.dir = p; $(".dir", pg).value = p; } };
+      $(".dir", pg).oninput = (e) => { st.dir = e.target.value; };
+      setTimeout(() => $(".dir", pg).focus(), 0);
+    } else if (page === "split") {
       const s = st.scan;
       pg.innerHTML = `<p style="margin-top:0">This folder has CD images of ${s.groups.length} games. Rust-DOS installs each from its own images the first time you play it.</p>
         <label class="wizopt"><input type="radio" name="sp" value="1" checked>Add each as its own game:</label>
@@ -3835,30 +3873,32 @@ function addGameWizard(prefill = {}, done) {
       $$(".gk", pg).forEach((x) => { x.onchange = () => { st.many[x.dataset.i].on = x.checked; }; });
       $$(".gn", pg).forEach((x) => { x.oninput = () => { st.many[x.dataset.i].name = x.value; }; });
       $$(".gy", pg).forEach((x) => { x.oninput = () => { st.many[x.dataset.i].year = x.value; }; });
-      $$("input[name=sp]", pg).forEach((r) => { r.onchange = () => { if (r.value === "0") { st.split = false; draw(); } }; });
+      $$("input[name=sp]", pg).forEach((r) => { r.onchange = () => { if (r.value === "0") { st.mode = "disc"; page = "rd"; draw(); } }; });
       $(".alm", pg).onchange = (e) => { st.almanac = e.target.checked; };
-    } else if (step === 0) {
-      pg.innerHTML = `<p>Type the location of the game's folder, or click Browse.</p>
-        <p>The folder can hold the game's CD images (.cue, .iso, .chd), or the game installed already: an old game for Rust-DOS, or a game that runs on this PC's Windows.</p>
-        <p style="margin-top:22px"><u>F</u>older:</p><div class="setpath"><input class="field dir" value="${esc(st.dir)}">${btnHtml("B&rowse...", "br")}</div>`;
-      $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the game's folder.", st.dir); if (p) { st.dir = p; $(".dir", pg).value = p; } };
-      $(".dir", pg).oninput = (e) => { st.dir = e.target.value; };
-      setTimeout(() => $(".dir", pg).focus(), 0);
-    } else if (step === 1) {
+    } else if (page === "rd") {
       const s = st.scan;
-      pg.innerHTML = `<div class="kv"><div><u>N</u>ame:</div><input class="field nm" value="${esc(st.name)}"><div><u>Y</u>ear:</div><input class="field yr" value="${esc(st.year)}" style="width:60px"></div>
-        <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length && RUSTDOS_OK ? "" : "disabled"}>Install it in Rust-DOS from its CD images${!RUSTDOS_OK ? " (needs Rust-DOS)" : s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
-        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length && RUSTDOS_OK ? "" : "disabled"}>It's installed already: play it in Rust-DOS${RUSTDOS_OK ? "" : " (needs Rust-DOS)"}</label>
-        <label class="wizopt"><input type="radio" name="m" value="native" ${st.mode === "native" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It runs on this PC's Windows (not in Rust-DOS)</label>
-        <div style="margin-top:8px">The game's program:</div>
-        <select class="field prog" size="4">${s.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === st.program ? "selected" : ""}>${esc(x.rel)}  (${x.kind === "win" ? "Windows" : "MS-DOS"})</option>`).join("")}</select>`;
-      $(".nm", pg).oninput = (e) => { st.name = e.target.value; };
-      $(".yr", pg).oninput = (e) => { st.year = e.target.value; };
+      pg.innerHTML = nameRows() + `
+        <label class="wizopt"><input type="radio" name="m" value="disc" ${st.mode === "disc" ? "checked" : ""} ${s.discs.length ? "" : "disabled"}>Install it from its CD images${s.discs.length ? ": " + esc(s.discs.join(", ")) : " (there are none in the folder)"}</label>
+        <label class="wizopt"><input type="radio" name="m" value="installed" ${st.mode === "installed" ? "checked" : ""} ${s.programs.length ? "" : "disabled"}>It's installed already. Its program:</label>
+        ${progList(5)}`;
+      wireName();
       $$("input[name=m]", pg).forEach((r) => { r.onchange = () => { st.mode = r.value; $(".prog", pg).disabled = st.mode === "disc"; }; });
       $(".prog", pg).disabled = st.mode === "disc";
-      $(".prog", pg).onchange = (e) => { st.program = e.target.value; };
+    } else if (page === "pcmany") {
+      pg.innerHTML = `<p style="margin-top:0">These subfolders have Windows programs. Tick the games to add, and pick each one's program.</p>
+        <div class="sunken" style="height:200px;overflow-y:auto;background:#fff;padding:1px">${st.pcs.map((g, i) => `
+          <div style="display:flex;align-items:center;gap:4px;padding:1px 2px">
+            <input type="checkbox" class="pk" data-i="${i}" ${g.on ? "checked" : ""}>
+            <input class="field pn" data-i="${i}" value="${esc(g.name)}" style="flex:1;min-width:0">
+            <select class="field pp" data-i="${i}" style="width:150px">${g.programs.map((x) => `<option value="${esc(x.rel)}" ${x.rel === g.program ? "selected" : ""}>${esc(x.rel)}</option>`).join("")}</select></div>`).join("")}</div>`;
+      $$(".pk", pg).forEach((x) => { x.onchange = () => { st.pcs[x.dataset.i].on = x.checked; }; });
+      $$(".pn", pg).forEach((x) => { x.oninput = () => { st.pcs[x.dataset.i].name = x.value; }; });
+      $$(".pp", pg).forEach((x) => { x.onchange = () => { st.pcs[x.dataset.i].program = x.value; }; });
+    } else if (page === "pc") {
+      pg.innerHTML = nameRows() + `<div style="margin-top:12px">The game's program:</div>${progList(7)}`;
+      wireName();
     } else {
-      const native = st.mode === "native";
+      const native = st.kind === "pc";
       const how = st.mode === "disc"
         ? "Rust-DOS installs it from its CD images the first time you play it. Then come back to Games Setup and set its program."
         : native ? `Play starts ${esc(st.program)} on this PC's Windows, in its own folder. The desktop steps aside while it runs. Nothing in the game's folder is changed.`
@@ -3868,18 +3908,49 @@ function addGameWizard(prefill = {}, done) {
       if (!native) $(".alm", pg).onchange = (e) => { st.almanac = e.target.checked; };
     }
   };
-  back.onclick = () => { step--; draw(); };
+  back.onclick = () => { page = hist.pop(); draw(); };
+  const nameOk = () => {
+    if (!st.name.trim()) { msgBox("Add Game", "Give the game a name.", "warn"); return false; }
+    if (st.year && !/^\d{4}$/.test(st.year.trim())) { msgBox("Add Game", "The year is four digits, such as 1998.", "warn"); return false; }
+    return true;
+  };
   next.onclick = async () => {
-    if (step === 0) {
+    if (page === "kind") return go("folder");
+    if (page === "folder") {
       if (!st.dir.trim()) return msgBox("Add Game", "Type the game's folder, or click Browse.", "warn");
+      if (st.kind === "pc" && st.several) {
+        const m = await setupCall("/api/scanmany", { path: st.dir.trim() });
+        if (!m) return;
+        if (!m.games.length) return msgBox("Add Game", "None of that folder's subfolders has a Windows program.", "warn");
+        st.pcs = m.games.map((g) => ({ ...g, program: g.programs[0].rel, on: true }));
+        return go("pcmany");
+      }
       const s = await setupCall("/api/scan", { path: st.dir.trim() });
       if (!s) return;
-      if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year, mode: RUSTDOS_OK ? s.mode : "native", program: s.programs[0]?.rel || "" });
+      if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year });
       st.scan = s;
       if (!s.discs.length && !s.programs.length) return msgBox("Add Game", "There are no CD images or programs in that folder.", "warn");
-      st.split = RUSTDOS_OK && (s.groups?.length || 0) > 1;
-      if (st.split) st.many = s.groups.map((g) => ({ name: g.name, year: g.year, on: true }));
-    } else if (splitting()) {
+      if (st.kind === "pc") {
+        if (!progs().length) {
+          return msgBox("Add Game", s.discs.length ? "That folder has CD images, not an installed Windows game. CD images are for Rust-DOS: click Back and pick An old game for Rust-DOS."
+            : "There are no Windows programs in that folder, only MS-DOS ones. Those play in Rust-DOS: click Back and pick An old game for Rust-DOS.", "warn");
+        }
+        st.mode = "native";
+        if (!progs().some((x) => x.rel === st.program)) st.program = progs()[0].rel;
+        return go("pc");
+      }
+      if (!s.programs.some((x) => x.rel === st.program)) st.program = s.programs[0]?.rel || "";
+      if ((s.groups?.length || 0) > 1) {
+        st.many = s.groups.map((g) => ({ name: g.name, year: g.year, on: true }));
+        return go("split");
+      }
+      if (!s.discs.length && s.programs[0]?.kind === "modern") {
+        if (await toPC(`${esc(s.programs[0].rel)} is for a newer Windows than Windows 98, so it can't start in Rust-DOS.`)) return;
+      }
+      st.mode = s.discs.length ? "disc" : "installed";
+      return go("rd");
+    }
+    if (page === "split") {
       const pick = st.many.map((g, i) => ({ ...g, name: g.name.trim(), year: g.year.trim(), discs: st.scan.groups[i].discs })).filter((g) => g.on);
       if (!pick.length) return msgBox("Add Game", "Tick the games to add.", "warn");
       const bad = pick.find((g) => !g.name || (g.year && !/^\d{4}$/.test(g.year)));
@@ -3900,24 +3971,55 @@ function addGameWizard(prefill = {}, done) {
       msgBox("Add Game", ok + (failed.length ? (ok ? "<br><br>" : "") + `These weren't added:<br><br>${failed.join("<br><br>")}` : ""), failed.length ? "warn" : "info");
       done?.(await api("/api/setupinfo").catch(() => null));
       return;
-    } else if (step === 1) {
-      if (!st.name.trim()) return msgBox("Add Game", "Give the game a name.", "warn");
-      if (st.year && !/^\d{4}$/.test(st.year.trim())) return msgBox("Add Game", "The year is four digits, such as 1998.", "warn");
-      if (st.mode !== "disc" && !st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
-    } else {
+    }
+    if (page === "rd") {
+      if (!nameOk()) return;
+      if (st.mode === "installed") {
+        if (!st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
+        if (st.scan.programs.find((x) => x.rel === st.program)?.kind === "modern") {
+          await toPC(`${esc(st.program)} is for a newer Windows than Windows 98, so it can't start in Rust-DOS.`);
+          return;
+        }
+      }
+      return go("finish");
+    }
+    if (page === "pcmany") {
+      const pick = st.pcs.filter((g) => g.on).map((g) => ({ ...g, name: g.name.trim() }));
+      if (!pick.length) return msgBox("Add Game", "Tick the games to add.", "warn");
+      if (pick.some((g) => !g.name)) return msgBox("Add Game", "Give each ticked game a name.", "warn");
       next.disabled = back.disabled = true;
-      const r = await setupCall("/api/addgame", { dir: st.scan.dir, name: st.name.trim(), year: st.year.trim(), mode: st.mode, program: st.program, almanac: st.almanac });
-      next.disabled = back.disabled = false;
-      if (!r) return;
+      busy(true);
+      const added = [], failed = [];
+      for (const [i, g] of pick.entries()) {
+        pg.innerHTML = `<p style="margin-top:0">Adding ${esc(g.name)}...</p><p>Game ${i + 1} of ${pick.length}</p>
+          <div class="progbar sunken"><div style="width:${Math.round(i / pick.length * 100)}%"></div></div>`;
+        try { await api("/api/addgame", { dir: g.dir, name: g.name, year: g.year, mode: "native", program: g.program }); added.push(g.name); }
+        catch (e) { failed.push(`${esc(g.name)}: ${esc(e.message).replace(/\n/g, "<br>")}`); }
+      }
+      busy(false);
       W.close();
       await afterSetupChange();
-      msgBox("Add Game", `${esc(st.name)} is in ${st.mode === "native" ? "PC Games" : "CD Games"} now.` + (st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
+      const ok = added.length ? `${added.length === 1 ? esc(added[0]) + " is" : added.length + " games are"} in PC Games now.` : "";
+      msgBox("Add Game", ok + (failed.length ? (ok ? "<br><br>" : "") + `These weren't added:<br><br>${failed.join("<br><br>")}` : ""), failed.length ? "warn" : "info");
       done?.(await api("/api/setupinfo").catch(() => null));
       return;
     }
-    step++; draw();
+    if (page === "pc") {
+      if (!nameOk()) return;
+      if (!st.program) return msgBox("Add Game", "Pick the game's program.", "warn");
+      return go("finish");
+    }
+    next.disabled = back.disabled = true;
+    const r = await setupCall("/api/addgame", { dir: st.scan.dir, name: st.name.trim(), year: st.year.trim(), mode: st.kind === "pc" ? "native" : st.mode, program: st.program, almanac: st.almanac });
+    next.disabled = back.disabled = false;
+    if (!r) return;
+    W.close();
+    await afterSetupChange();
+    msgBox("Add Game", `${esc(st.name)} is in ${st.kind === "pc" ? "PC Games" : "CD Games"} now.` + (st.kind === "rd" && st.mode === "disc" ? "<br><br>Play it once to install it from its CD images. Then set its program in Games Setup, on Your Games." : ""), "info");
+    done?.(await api("/api/setupinfo").catch(() => null));
   };
   W.el.addEventListener("keydown", (e) => { if (e.key === "Escape") W.close(); });
+  if (prefill.kind) { hist.push("kind"); page = "folder"; }
   draw();
   centre(W);
   return W;

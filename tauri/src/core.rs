@@ -1921,7 +1921,9 @@ const DISC_EXTS: [&str; 8] = [".cue", ".iso", ".chd", ".ccd", ".mds", ".nrg", ".
 re!(SKIP_PROGRAMS, r"(?i)^(unins|uninst|setup|install|dxsetup|directx|vcredist|dotnet|readme|register|autorun)");
 re!(NAME_YEAR, r"^(.*?)\s*\((\d{4})\)\s*$");
 
-/// win for a Windows program (PE or NE), dos for the rest.
+/// win for a Windows program Windows 98 can start (PE or NE), modern for one it can't (64-bit, or a
+/// PE that asks for Windows 2000 or later: its subsystem version 5 or more; Windows 98 refuses those,
+/// so Rust-DOS's built-in Windows can't start it), dos for the rest.
 fn program_kind(f: &Path) -> &'static str {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut fh) = std::fs::File::open(f) else { return "dos" };
@@ -1930,15 +1932,28 @@ fn program_kind(f: &Path) -> &'static str {
         return "dos";
     }
     let off = u32::from_le_bytes([head[60], head[61], head[62], head[63]]) as u64;
-    let mut sig = [0u8; 4];
+    // "PE\0\0", the file header (machine first) and the optional header up to its subsystem version
+    let mut pe = [0u8; 24 + 50];
     if fh.seek(SeekFrom::Start(off)).is_err() {
         return "dos";
     }
-    let n = fh.read(&mut sig).unwrap_or(0);
-    if (n == 4 && &sig == b"PE\0\0") || (n >= 2 && &sig[..2] == b"NE") {
-        "win"
+    let n = fh.read(&mut pe).unwrap_or(0);
+    if n >= 2 && &pe[..2] == b"NE" {
+        return "win";
+    }
+    if n < 4 || &pe[..4] != b"PE\0\0" {
+        return "dos";
+    }
+    if n < pe.len() {
+        return "win";
+    }
+    let machine = u16::from_le_bytes([pe[4], pe[5]]);
+    let magic = u16::from_le_bytes([pe[24], pe[25]]);
+    let subsystem_major = u16::from_le_bytes([pe[24 + 48], pe[24 + 49]]);
+    if machine != 0x14c || magic == 0x20b || subsystem_major >= 5 {
+        "modern"
     } else {
-        "dos"
+        "win"
     }
 }
 
@@ -1961,7 +1976,52 @@ fn scan_game(path: &str) -> Result<Value, String> {
         })
         .unwrap_or_default();
     discs.sort();
-    // os.walk to depth 3, top-down
+    let progs = find_programs(&d);
+    // a modern Windows game (its biggest program) runs on this PC's Windows, not in Rust-DOS
+    let mode = if !discs.is_empty() {
+        "disc"
+    } else if progs.first().is_some_and(|p| s(p, "kind") == "modern") {
+        "native"
+    } else {
+        "installed"
+    };
+    let groups = disc_groups(&discs);
+    Ok(json!({"dir": pstr(&d), "name": name, "year": year, "discs": discs, "groups": groups, "programs": progs, "mode": mode}))
+}
+
+/// A folder of several Windows games, one a subfolder (Add Game's "several games" for this PC):
+/// each subfolder with Windows programs, its name and year from the folder's name, its programs.
+fn scan_many(path: &str) -> Result<Value, String> {
+    let d = PathBuf::from(pjoin(path, ""));
+    if !d.is_dir() {
+        return Err(format!("'{path}' isn't a folder."));
+    }
+    let mut subs: Vec<PathBuf> = std::fs::read_dir(&d)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    subs.sort_by_key(|p| name_of(p).to_lowercase());
+    let mut games = vec![];
+    for sd in subs {
+        let progs: Vec<Value> = find_programs(&sd).into_iter().filter(|p| s(p, "kind") != "dos").collect();
+        if progs.is_empty() {
+            continue;
+        }
+        let n = name_of(&sd);
+        let (name, year) = match NAME_YEAR.captures(&n) {
+            Some(m) => (m[1].to_string(), m[2].to_string()),
+            None => (n.clone(), String::new()),
+        };
+        games.push(json!({"dir": pstr(&sd), "name": name, "year": year, "programs": progs}));
+    }
+    Ok(json!({"dir": pstr(&d), "games": games}))
+}
+
+/// The programs in a game's folder, to depth 3: the ones nearest the top first, big before small.
+fn find_programs(d: &Path) -> Vec<Value> {
+    let d = d.to_path_buf();
     let mut programs: Vec<(String, &'static str, u64, usize)> = vec![];
     let mut stack: Vec<(PathBuf, usize)> = vec![(d.clone(), 0)];
     'walk: while let Some((dir, depth)) = stack.pop() {
@@ -1995,10 +2055,7 @@ fn scan_game(path: &str) -> Result<Value, String> {
     }
     programs.sort_by(|a, b| a.3.cmp(&b.3).then(b.2.cmp(&a.2))); // big programs near the top first
     programs.truncate(300);
-    let progs: Vec<Value> = programs.into_iter().map(|(rel, kind, size, _)| json!({"rel": rel, "kind": kind, "size": size})).collect();
-    let mode = if discs.is_empty() { "installed" } else { "disc" };
-    let groups = disc_groups(&discs);
-    Ok(json!({"dir": pstr(&d), "name": name, "year": year, "discs": discs, "groups": groups, "programs": progs, "mode": mode}))
+    programs.into_iter().map(|(rel, kind, size, _)| json!({"rel": rel, "kind": kind, "size": size})).collect()
 }
 
 re!(DISC_MARK, r"(?i)[\s._-]*[\(\[]?\b(?:disc|disk|cd|dvd)[\s._-]*(?:\d{1,2}|[a-d])\b(?:\s*of\s*\d+)?[\)\]]?");
@@ -2111,6 +2168,9 @@ fn add_game(data: &Value) -> Result<Value, String> {
     if mode == "installed" {
         let prog = program_in(&d, &rel).ok_or("Pick the game's program.")?;
         prog_kind = program_kind(&prog);
+        if prog_kind == "modern" {
+            return Err(format!("{rel} needs a newer Windows than Windows 98, so it can't start in Rust-DOS. Add it as a game that runs on this PC's Windows."));
+        }
         args.extend(["--installed".into(), pstr(&d), "--program".into(), pstr(&prog), "--game-program".into(), format!("C:\\{}", rel.replace('/', "\\"))]);
     } else {
         args.extend(["--installed".into(), pstr(&library.join(safe_name(&name)).join("C"))]); // the install goes to the library
@@ -2425,7 +2485,7 @@ fn query(q: &str) -> HashMap<String, String> {
         .collect()
 }
 
-const LOOK_ONLY: [&str; 4] = ["/api/browse", "/api/detect", "/api/scan", "/api/programs"]; // POSTs that change nothing
+const LOOK_ONLY: [&str; 5] = ["/api/browse", "/api/detect", "/api/scan", "/api/scanmany", "/api/programs"]; // POSTs that change nothing
 
 pub struct Req<'a> {
     pub method: &'a str,
@@ -2615,6 +2675,7 @@ fn post(r: &Req) -> Resp {
         }
         "/api/detect" => Some(Ok(json!({"found": detect_collection(s(&data, "path"))}))),
         "/api/scan" => Some(scan_game(s(&data, "path"))),
+        "/api/scanmany" => Some(scan_many(s(&data, "path"))),
         "/api/collection" => Some(if let Some(v) = data.get("exoWay").and_then(Value::as_bool) {
             // Games Setup > Collections: the whole collection eXo's way, or in Rust-DOS (its games list)
             let key = s(&data, "key");

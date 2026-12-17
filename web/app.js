@@ -4248,7 +4248,7 @@ function addGameWizard(prefill = {}, done) {
       if (added.length) {
         // the first one's setup now; the others install the first time each is played (Start, Programs, CD Games)
         const more = added.length > 1 ? `<br><br>The others install the first time you play each: Start, Programs, CD Games.` : "";
-        if (await ask("Add Game", `${ok}${notAdded}<br><br>Install ${esc(added[0])} now? Rust-DOS starts its setup from the CD images.${more}<br><br>When its setup is done, close Rust-DOS, and set the game's program: Games Setup, on Your Games, Set Program.`)) launch(ids[0]);
+        if (await ask("Add Game", `${ok}${notAdded}<br><br>Install ${esc(added[0])} now? Rust-DOS starts its setup from the CD images.${more}<br><br>After the setup, close Rust-DOS and tell the desktop which program starts the game: in Control Panel, open Games Setup, click the Your Games tab, pick the game, and click Set Program.`)) launch(ids[0]);
       } else msgBox("Add Game", notAdded.slice(8), "warn");
       done?.(await api("/api/setupinfo").catch(() => null));
       return;
@@ -4297,7 +4297,7 @@ function addGameWizard(prefill = {}, done) {
     W.close();
     await afterSetupChange();
     if (st.kind === "rd" && st.mode === "disc") {
-      if (await ask("Add Game", `${esc(st.name)} is in CD Games now.<br><br>Install it now? Rust-DOS starts its setup from the CD images. Later, Start, Programs, CD Games starts it again.<br><br>When its setup is done, close Rust-DOS, and set the game's program: Games Setup, on Your Games, Set Program.`)) launch(r.id);
+      if (await ask("Add Game", `${esc(st.name)} is in CD Games now.<br><br>Install it now? Rust-DOS starts its setup from the CD images. Later, Start, Programs, CD Games starts it again.<br><br>After the setup, close Rust-DOS and tell the desktop which program starts the game: in Control Panel, open Games Setup, click the Your Games tab, pick the game, and click Set Program.`)) launch(r.id);
     } else msgBox("Add Game", `${esc(st.name)} is in ${st.kind === "pc" ? "PC Games" : "CD Games"} now.`, "info");
     done?.(await api("/api/setupinfo").catch(() => null));
   };

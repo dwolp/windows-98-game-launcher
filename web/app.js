@@ -1200,7 +1200,8 @@ function openFolder(node, { explore = false } = {}) {
   W.body.innerHTML = `<div class="coolbar">
       <div class="band menuband"><div class="menubar"></div><div class="throbber"><div></div></div></div>
       <div class="band tb"></div>
-      <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai"></span><span class="t"></span><button class="btn ddb" tabindex="-1">6</button></div></div></div>
+      <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai"></span><span class="t"></span><button class="btn ddb" tabindex="-1">6</button></div></div>
+        <div class="filt"><span>Fi<u>l</u>ter</span><input class="field fq" spellcheck="false" autocomplete="off" title="Show only what has these words in its name (Ctrl+F; Esc clears it)"></div></div>
     </div>
     <div class="exrow"><div class="fbar"><div class="fbhead"><span>Folders</span><button class="btn cbtn fbx" tabindex="-1" title="Close">${glyph("close")}</button></div>
       <div class="ftree" tabindex="0"></div></div><div class="fsplit"></div>
@@ -1217,7 +1218,10 @@ function openFolder(node, { explore = false } = {}) {
   const sepb = () => tb.appendChild(el("div", "tbsep2"));
   let list = null, items = [];
   const throb = () => $(".throbber div", W.body).animate([{ backgroundPosition: "0 0" }, { backgroundPosition: "0 -880px" }], { duration: 900, easing: "steps(40)" });
-  const nav = () => { sound("nav"); throb(); render(); };
+  // the Filter box: only the items whose name has all its words (another folder starts unfiltered)
+  const fq = $(".fq", W.body);
+  st.q = "";
+  const nav = () => { sound("nav"); throb(); st.q = fq.value = ""; render(); };
   const go = (n) => { st.back.push(st.node); st.fwd = []; st.node = n; nav(); };
   const up = () => { if (st.node.parent) go(st.node.parent); };
   const back = () => { if (st.back.length) { st.fwd.push(st.node); st.node = st.back.pop(); nav(); } };
@@ -1412,6 +1416,8 @@ function openFolder(node, { explore = false } = {}) {
     else if (st.node.type !== "played" && PLAY_KEYS.includes(st.sort)) { st.sort = "t"; st.desc = false; }
     st.sortFor = st.node;
     items = sortItems(folderItems(st.node), st.sort, st.desc);
+    const total = items.length, words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) items = items.filter((it) => { const t = itemName(it).toLowerCase(); return words.every((w) => t.includes(w)); });
     W.setTitle((st.tree ? "Exploring - " : "") + nodeName(st.node));
     syncTree();
     W.setIcon(nodeIcon(st.node, true));
@@ -1422,7 +1428,8 @@ function openFolder(node, { explore = false } = {}) {
     bUp.classList.toggle("dis", !st.node.parent);
     fitWeb();
     describe(null);   // the folder now shown, not what was selected in the last one
-    $(".s1", W.body).textContent = `${items.length} object(s)`;
+    const count = words.length ? `${items.length} of ${total} object(s) match "${st.q.trim()}"` : `${items.length} object(s)`;
+    $(".s1", W.body).textContent = count;
     $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
     list = renderItems(content, items, st.view, {
       columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]]
@@ -1433,7 +1440,7 @@ function openFolder(node, { explore = false } = {}) {
       onSelect: (it, n) => {
         describe(n > 1 ? null : it);
         $(".s1", W.body).textContent = n > 1 ? `${n} object(s) selected` : it ? (it.kind === "game" ? `${COLL_TYPE[it.g.c]}${it.g.y ? ", " + it.g.y : ""}${it.g.r ? " - plays in " + RUNS_TEXT(it.g) : ""}`
-          : it.kind === "file" ? `${ftype(it.ext).type}${it.size != null && it.src === "x" ? ", " + fmtSize(it.size) : ""}` : itemName(it)) : `${items.length} object(s)`;
+          : it.kind === "file" ? `${ftype(it.ext).type}${it.size != null && it.src === "x" ? ", " + fmtSize(it.size) : ""}` : itemName(it)) : count;
       },
       onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; render(); },
       onBack: up, onRefresh: () => loadGames().then(() => refreshAll()),
@@ -1451,8 +1458,18 @@ function openFolder(node, { explore = false } = {}) {
       ], ev.clientX, ev.clientY),
     });
     content.scrollTop = 0;
-    if (!ftree.contains(document.activeElement)) content.focus();   // the Folders tree keeps it while you walk it
+    // the Folders tree keeps the keyboard while you walk it, and the Filter box while you type
+    if (!ftree.contains(document.activeElement) && document.activeElement !== fq) content.focus();
   };
+  let fqTimer = 0;
+  fq.oninput = () => { clearTimeout(fqTimer); fqTimer = setTimeout(() => { if (fq.value !== st.q) { st.q = fq.value; render(); } }, 120); };
+  fq.onkeydown = (e) => {
+    if (e.key === "Escape" && fq.value) { e.preventDefault(); e.stopPropagation(); fq.value = ""; fq.oninput(); }
+    else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); clearTimeout(fqTimer); if (fq.value !== st.q) { st.q = fq.value; render(); } content.focus(); }
+  };
+  W.el.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey && e.key.toLowerCase() === "f") || (e.altKey && e.key.toLowerCase() === "l")) { e.preventDefault(); fq.focus(); fq.select(); }
+  });
   const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"],
     ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : [])]
     .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => { st.sort = k; st.desc = PLAY_KEYS.includes(k); render(); } }));
@@ -2776,6 +2793,12 @@ function demo() {
   if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
   if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
   if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
+  if (d === "filter") {
+    showAll = true; applyFilter(); store.set("view", "details");
+    const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
+    store.set("view", "large");
+    const q = $(".fq", W.body); q.focus(); q.value = "doom"; q.dispatchEvent(new Event("input"));
+  }
   if (d === "bigfolder" || d === "bigthumbs" || d === "bigdetails" || d === "biglist") {
     store.set("view", { bigfolder: "large", bigthumbs: "thumbs", bigdetails: "details", biglist: "list" }[d]);
     showAll = true; applyFilter();
@@ -3349,10 +3372,11 @@ function helpBooks() {
         <p>Related topics: <a data-t="play">Installing and playing a game</a></p>` },
     ] },
     { book: "Playing Games", topics: [
-      { id: "find", t: "Finding a game", kw: ["finding a game", "My Games", "Start menu", "Favorites", "Recently Played", "Most Played", "searching"], html: `
+      { id: "find", t: "Finding a game", kw: ["finding a game", "My Games", "Start menu", "Favorites", "Recently Played", "Most Played", "searching", "Filter box", "filtering a folder"], html: `
         <p>There are several ways to get to a game:</p>
         <ul><li>Double-click <b>My Games</b> on the desktop. Each collection has its own folder.</li>
         <li>On the <b>Start</b> menu, point to <b>Programs</b>, and then to a collection.</li>
+        <li>In a folder, type part of a name in the <b>Filter</b> box right of the Address bar (or press CTRL+F). Only the games with those words in their names are shown. Press ESC to show them all again.</li>
         <li>On the <b>Start</b> menu, point to <b>Find</b>, and then click <b>Files or Folders</b> to find a game by name.</li>
         <li><b>Favorites</b> on the Start menu has the games you added to it. <b>Documents</b> has the ones you played lately.</li>
         <li>In My Games, <b>Recently Played</b> and <b>Most Played</b> list what you played from this desktop, with play times.</li></ul>

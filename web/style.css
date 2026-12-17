@@ -201,6 +201,10 @@ body:not(.booted) #taskbar { display: none; }
 .tbbtn.hasdd { padding-right: 13px; }
 .tbsep2 { width: 2px; height: 34px; margin: 0 3px; flex: none; box-shadow: inset 1px 0 #808080, inset -1px 0 #fff; }
 .addr { display: flex; align-items: center; gap: 4px; flex: 1; padding-right: 2px; }
+/* the Filter box right of the Address bar, behind its own band grip */
+.filt { display: flex; align-items: center; gap: 4px; flex: none; position: relative; padding-left: 12px; margin-left: 2px; }
+.filt::before { content: ""; position: absolute; left: 3px; top: 1px; bottom: 1px; width: 3px; box-shadow: inset 1px 1px #fff, inset -1px -1px #808080; }
+.filt .fq { width: 170px; height: 22px; }
 .combo { flex: 1; height: 22px; display: flex; align-items: center; gap: 3px; padding: 2px 2px 2px 4px; white-space: nowrap; overflow: hidden; }
 .combo .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .combo .ddb { width: 16px; height: 18px; min-width: 0; padding: 0; font: 9px "Marlett 98"; display: flex; align-items: center; justify-content: center; flex: none; }

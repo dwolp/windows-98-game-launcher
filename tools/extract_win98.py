@@ -2,9 +2,12 @@
 (E:\\rust-dos\\rust-dos\\os\\exo-w98.vhd) into web\\win98 for Game Desktop 98.
 Claude, 2026-12-15. The disk image is only read (7-Zip), never changed.
 
-  py -I extract_win98.py [folder with the unpacked Windows files]
+  py -I extract_win98.py [folder with the unpacked Windows files] [--all]
+  py -I extract_win98.py --prune
 
 Without a folder it unpacks the image with 7-Zip into a temporary folder.
+Only the icons the desktop's code names are kept (--all keeps every one, to
+pick a new one; --prune only removes the unused ones from web\\win98\\icons).
 Writes: icons as .ico (from SHELL32.DLL, EXPLORER.EXE, PIFMGR.DLL ...),
 bitmaps as .bmp (the Start button and menu banner in EXPLORER.EXE),
 sounds, wallpapers, the shutdown screens, and MS Sans Serif as a web font.
@@ -196,6 +199,29 @@ def write_icons(res, prefix, dest):
                 (dest / f"{prefix}-{gid}-{size}.ico").write_bytes(one + blob)
         n += 1
     return n
+
+
+def prune_icons(dest=None):
+    """Keep only the icons the desktop names (web\\*.js|css|html, tauri\\src\\*.rs), every size of each.
+    The DLLs have hundreds; to use another one, name it in the code (ICO in app.js) and run this script
+    again without --prune, which extracts them all and prunes again."""
+    import re
+    dest = dest or OUT / "icons"
+    root = HERE.parent
+    src = "".join(p.read_text(encoding="utf-8", errors="replace")
+                  for p in [*(root / "web").glob("*.js"), *(root / "web").glob("*.css"), *(root / "web").glob("*.html"),
+                            *(root / "tauri" / "src").glob("*.rs")])
+    # every "name-number" in the code, overlapping ones too: "shell32-4", "user-105", "dosbox-dosbox_ico"
+    words = set(re.findall(r"(?=([a-z0-9_]+-[a-z0-9_]+))", src.lower()))
+    kept = gone = 0
+    for f in sorted(dest.glob("*.ico")):
+        key = re.sub(r"-(16|32)$", "", f.stem)
+        if key.lower() in words:
+            kept += 1
+        else:
+            f.unlink()          # extracted by this script; run it again without --prune to get them back
+            gone += 1
+    return kept, gone
 
 
 def write_bitmaps(res, prefix, dest):
@@ -417,8 +443,12 @@ def build_font(fnt, name, out_path, bold=False):
 # -------------------------------------------------------------------- main
 
 def main():
-    if len(sys.argv) > 1:
-        src = Path(sys.argv[1])
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if "--prune" in sys.argv:
+        print("icons kept: %d, removed: %d" % prune_icons())
+        return
+    if args:
+        src = Path(args[0])
         tmp = None
     else:
         tmp = Path(tempfile.mkdtemp(prefix="win98-"))
@@ -455,6 +485,8 @@ def main():
         print("boot logo:", "starting.bmp" if logo else "not found in IO.SYS")
     if DOSBOX_EXE.exists():
         print("DOSBox icon:", write_icons(resources(DOSBOX_EXE), "dosbox", OUT / "icons"))
+    if "--all" not in sys.argv:
+        print("icons kept: %d, removed: %d (the ones the desktop doesn't name; --all keeps them)" % prune_icons())
     if "MARLETT.TTF" in files:
         shutil.copy2(files["MARLETT.TTF"], OUT / "marlett.ttf")
     for name, out in (("LOGOW.SYS", "shutting-down.bmp"), ("LOGOS.SYS", "safe-to-turn-off.bmp")):

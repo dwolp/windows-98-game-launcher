@@ -261,8 +261,23 @@ function gameOpenItems(g) {
     { label: "U&ninstall...", action: () => uninstallGame(g) }];
 }
 
-// root = My Games; mycomputer; coll; recent; bin; control
+// root = My Games; mycomputer; coll; recent; bin; control; by (By Genre...) and its groups
 const ROOT = { type: "root" };
+// My Games > By Genre, By Year, By Developer, By Publisher: a folder for each, with the games of every collection.
+// A developer or publisher field can name several, split by ";".
+const BY = { g: "By Genre", y: "By Year", d: "By Developer", p: "By Publisher" };
+const byValues = (g, by) => {
+  const v = by === "g" && OURS.includes(g.c) ? "" : (g[by] || "").trim();   // your own games' "genre" is their folder's name
+  if (!v) return ["Unknown"];
+  return by === "d" || by === "p" ? [...new Set(v.split(";").map((s) => s.trim()).filter(Boolean))] : [v];
+};
+function byGroups(by) {
+  const m = new Map();
+  for (const g of GAMES) for (const v of byValues(g, by)) { if (!m.has(v)) m.set(v, 0); m.set(v, m.get(v) + 1); }
+  const keys = [...m.keys()].sort((x, y) => (x === "Unknown") - (y === "Unknown") ||
+    x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" }));
+  return keys.map((v) => [v, m.get(v)]);
+}
 const MYCOMP = { type: "mycomputer" };
 const child = (parent, props) => ({ ...props, parent });
 function nodeName(n) {
@@ -277,6 +292,8 @@ function nodeName(n) {
     case "control": return "Control Panel";
     case "game": return n.g.t;
     case "extras": return n.sub ? n.sub.split("/").pop() : "Extras";
+    case "by": return BY[n.by];
+    case "group": return n.v;
   }
 }
 function nodeIcon(n, small) {
@@ -307,7 +324,8 @@ function folderItems(n) {
       return [...allColls().map((c) => ({ kind: "folder", node: child(ROOT, { type: "coll", c }) })),
         { kind: "folder", node: child(ROOT, { type: "favorites" }) },
         { kind: "folder", node: child(ROOT, { type: "played" }) },
-        { kind: "folder", node: child(ROOT, { type: "recent" }) }];
+        { kind: "folder", node: child(ROOT, { type: "recent" }) },
+        ...Object.keys(BY).map((by) => ({ kind: "folder", node: child(ROOT, { type: "by", by }) }))];
     case "mycomputer":
       return [...allColls().map((c) => ({ kind: "folder", node: child(MYCOMP, { type: "coll", c }) })),
         { kind: "folder", node: child(MYCOMP, { type: "control" }) }];
@@ -328,6 +346,8 @@ function folderItems(n) {
         desc: "Chooses how this desktop starts, and what it does while a game runs." }];
     case "game": return gameFolderItems(n.g);
     case "extras": return extrasItems(n);
+    case "by": return byGroups(n.by).map(([v]) => ({ kind: "folder", node: child(n, { type: "group", by: n.by, v }) }));
+    case "group": return GAMES.filter((g) => byValues(g, n.by).includes(n.v)).map((g) => ({ kind: "game", g }));
   }
 }
 const itemName = (it) => (it.kind === "game" ? it.g.t : it.kind === "folder" ? nodeName(it.node) : it.name);
@@ -548,11 +568,22 @@ function gameSubmenu(g) {
 }
 
 // ------------------------------------------------------------------ item views
+// A folder with this many items or more draws only those on screen (and a few around), each in a cell of
+// fixed size; smaller folders draw them all and let the page lay them out.
+const VIRTUAL_FROM = 400;
 function renderItems(container, items, view, opts) {
   container.innerHTML = "";
+  container.onscroll = null;
+  container._ro?.disconnect();
+  container._ro = null;
   // selected: the set; idx: the focused one (dotted line); anchor: where a Shift range starts
   const sel = { idx: -1, set: new Set(), anchor: -1 };
-  const els = [];
+  const els = [];          // the items' elements by index; a big folder has only those drawn now
+  const n = items.length;
+  const virt = n >= VIRTUAL_FROM;
+  const details = view === "details";
+  const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
+  let lay = null;          // a big folder's layout: cell sizes, and columns or rows
   const setSel = (set, focus = sel.idx, scroll = false) => {
     const old = sel.set;
     let changed = focus !== sel.idx || old.size !== set.size;
@@ -560,7 +591,7 @@ function renderItems(container, items, view, opts) {
     for (const i of old) if (!set.has(i)) { els[i]?.classList.remove("sel"); changed = true; }
     for (const i of set) if (!old.has(i)) { els[i]?.classList.add("sel"); changed = true; }
     if (focus !== sel.idx) { els[sel.idx]?.classList.remove("focus"); sel.idx = focus; els[focus]?.classList.add("focus"); }
-    if (scroll && els[sel.idx]) els[sel.idx].scrollIntoView({ block: "nearest" });
+    if (scroll) reveal(sel.idx);
     if (changed) opts.onSelect?.(set.size ? items[set.has(sel.idx) ? sel.idx : set.values().next().value] : null, set.size);
   };
   const select = (i, scroll = true) => { sel.anchor = i; setSel(items[i] ? new Set([i]) : new Set(), i, scroll); };
@@ -572,66 +603,44 @@ function renderItems(container, items, view, opts) {
     return [$(".thumb", e) || $(".icw", e), ...(lbs.length ? lbs : $$(".lb", e))].filter(Boolean);
   };
   const open = (i) => items[i] && opts.onOpen(items[i]);
-  if (!items.length) {
-    opts.onSelect?.(null);
-  } else if (view === "details") {
-    const t = el("table", "details");
-    const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
-    t.innerHTML = "<colgroup>" + cols.map((c) => `<col style="width:${c[2]}px">`).join("") + "</colgroup>";
-    const head = el("tr");
-    for (const [k, label] of cols) {
-      const th = el("th", null, esc(label));
-      th.onclick = () => opts.onSort?.(k);
-      head.appendChild(th);
+
+  // one item's element: a table row in Details, else an icon with its name
+  const small = view === "list" || view === "small";
+  const lw = view === "thumbs" ? 108 : view === "large" ? 71 : 0;
+  const makeRow = (it) => {
+    const tr = el("tr");
+    const g = it.kind === "game" ? it.g : null;
+    const cell = (k) => {
+      if (k === "t") return `<td class="n">${icw(itemIcon(it), 16, false, exoBadge(it))}<span class="lb">${esc(itemName(it))}</span></td>`;
+      if (k === "type") return `<td>${g ? COLL_TYPE[g.c] : it.kind === "applet" ? "Control Panel applet" : it.kind === "file" ? ftype(it.ext).type
+        : it.kind === "action" ? "Shortcut" : "File Folder"}</td>`;
+      if (k === "size") return `<td style="text-align:right">${it.kind === "file" ? fmtSize(it.size) : ""}</td>`;
+      if (k === "r") return `<td>${g ? esc(RUNS_TEXT(g)) : ""}</td>`;
+      if (k === "in") return `<td>${g ? esc(COLL_NAME[g.c]) : ""}</td>`;
+      if (k === "ps") return `<td>${g && PLAYS[g.id] ? esc(fmtTime(PLAYS[g.id].secs)) : ""}</td>`;
+      if (k === "pn") return `<td style="text-align:right">${g && PLAYS[g.id] ? PLAYS[g.id].n : ""}</td>`;
+      if (k === "pl") return `<td>${g && PLAYS[g.id] ? esc(PLAYS[g.id].last) : ""}</td>`;
+      return `<td>${g ? esc(g[k]) : ""}</td>`;
+    };
+    tr.innerHTML = cols.map(([k]) => cell(k)).join("");
+    return tr;
+  };
+  const makeIcon = (it) => {
+    const d = el("div", "item");
+    const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
+    if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
+      d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" src="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
+        onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
+    } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
+      d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div>${lb}`;
+    } else if (view === "thumbs") {
+      d.innerHTML = `<div class="thumb">${icw(itemIcon(it), 32, false, exoBadge(it))}</div>${lb}`;
+    } else {
+      d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}${lb}`;
     }
-    t.appendChild(el("thead")).appendChild(head);
-    const body = el("tbody");
-    items.forEach((it) => {
-      const tr = el("tr");
-      const g = it.kind === "game" ? it.g : null;
-      const cell = (k) => {
-        if (k === "t") return `<td class="n">${icw(itemIcon(it), 16, false, exoBadge(it))}<span class="lb">${esc(itemName(it))}</span></td>`;
-        if (k === "type") return `<td>${g ? COLL_TYPE[g.c] : it.kind === "applet" ? "Control Panel applet" : it.kind === "file" ? ftype(it.ext).type
-          : it.kind === "action" ? "Shortcut" : "File Folder"}</td>`;
-        if (k === "size") return `<td style="text-align:right">${it.kind === "file" ? fmtSize(it.size) : ""}</td>`;
-        if (k === "r") return `<td>${g ? esc(RUNS_TEXT(g)) : ""}</td>`;
-        if (k === "in") return `<td>${g ? esc(COLL_NAME[g.c]) : ""}</td>`;
-        if (k === "ps") return `<td>${g && PLAYS[g.id] ? esc(fmtTime(PLAYS[g.id].secs)) : ""}</td>`;
-        if (k === "pn") return `<td style="text-align:right">${g && PLAYS[g.id] ? PLAYS[g.id].n : ""}</td>`;
-        if (k === "pl") return `<td>${g && PLAYS[g.id] ? esc(PLAYS[g.id].last) : ""}</td>`;
-        return `<td>${g ? esc(g[k]) : ""}</td>`;
-      };
-      tr.innerHTML = cols.map(([k]) => cell(k)).join("");
-      body.appendChild(tr);
-      els.push(tr);
-    });
-    t.appendChild(body);
-    container.appendChild(t);
-  } else {
-    const wrap = el("div", "view-" + view);
-    const frag = document.createDocumentFragment();
-    const small = view === "list" || view === "small";
-    items.forEach((it) => {
-      const d = el("div", "item");
-      const lw = view === "thumbs" ? 108 : view === "large" ? 71 : 0;
-      const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
-      if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
-        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" src="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
-          onerror="this.replaceWith(Object.assign(document.createElement('img'),{src:'${icoUrl(itemIcon(it))}',width:32,height:32}))"></div>${lb}`;
-      } else if (view === "thumbs" && it.kind === "file" && fileKind(it) === "image") {
-        d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" src="${esc(fileUrl(it))}" alt=""></div>${lb}`;
-      } else if (view === "thumbs") {
-        d.innerHTML = `<div class="thumb">${icw(itemIcon(it), 32, false, exoBadge(it))}</div>${lb}`;
-      } else {
-        d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}${lb}`;
-      }
-      frag.appendChild(d);
-      els.push(d);
-    });
-    wrap.appendChild(frag);
-    container.appendChild(wrap);
-  }
-  els.forEach((e, i) => {
+    return d;
+  };
+  const wire = (e, i) => {
     e.onmousedown = (ev) => {
       container.focus(); ev.stopPropagation();
       if (ev.button === 0 && ev.shiftKey && sel.anchor >= 0) {          // Shift: from the anchor to here (Ctrl+Shift: added)
@@ -652,21 +661,179 @@ function renderItems(container, items, view, opts) {
       const its = selectedAll();
       openMenu(its.length > 1 ? itemsMenu(its, opts) : itemMenu(items[i], opts), ev.clientX, ev.clientY);
     };
-  });
+  };
+  const build = (i) => {
+    const e = details ? makeRow(items[i]) : makeIcon(items[i]);
+    wire(e, i);
+    if (sel.set.has(i)) e.classList.add("sel");
+    if (sel.idx === i) e.classList.add("focus");
+    els[i] = e;
+    return e;
+  };
+
+  let wrap = null, tbody = null;
+  if (!n) {
+    opts.onSelect?.(null);
+  } else if (details) {
+    const t = el("table", "details");
+    t.innerHTML = "<colgroup>" + cols.map((c) => `<col style="width:${c[2]}px">`).join("") + "</colgroup>";
+    const head = el("tr");
+    for (const [k, label] of cols) {
+      const th = el("th", null, esc(label));
+      th.onclick = () => opts.onSort?.(k);
+      head.appendChild(th);
+    }
+    t.appendChild(el("thead")).appendChild(head);
+    tbody = el("tbody");
+    if (!virt) for (let i = 0; i < n; i++) tbody.appendChild(build(i));
+    t.appendChild(tbody);
+    container.appendChild(t);
+  } else {
+    wrap = el("div", "view-" + view);
+    if (!virt) {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < n; i++) frag.appendChild(build(i));
+      wrap.appendChild(frag);
+    }
+    container.appendChild(wrap);
+  }
+
+  // ---- a big folder: the cells' sizes from a sample item, then only what's in sight is drawn
+  const px = (v) => parseFloat(v) || 0;
+  const measure = () => {
+    if (details) {
+      const tr = build(0);
+      tbody.replaceChildren(tr);
+      lay = { rowH: tr.offsetHeight || 17, head: tbody.parentNode.tHead.offsetHeight, nameW: cols[0][2] };
+      tr.remove(); els.length = 0;
+      return;
+    }
+    const probe = build(0);
+    // a name of two lines: the most a cell shows (the selected one's full name goes over the cell below)
+    const s = $(".short", probe);
+    if (s) s.textContent = fitLabel("Mmmmmmmmmm Mmmmmmmmmm Mmmmmmmmmm Mmmmmmmmmm", lw);
+    wrap.replaceChildren(probe);
+    const cs = getComputedStyle(probe), ws = getComputedStyle(wrap);
+    const gapX = px(ws.columnGap), gapY = px(ws.rowGap);
+    lay = {
+      w: probe.offsetWidth, h: probe.offsetHeight, mL: px(cs.marginLeft), mT: px(cs.marginTop),
+      padL: px(ws.paddingLeft), padT: px(ws.paddingTop), padR: px(ws.paddingRight), padB: px(ws.paddingBottom),
+      gapX, gapY,
+    };
+    lay.colP = lay.w + lay.mL + px(cs.marginRight) + gapX;
+    lay.rowP = lay.h + lay.mT + px(cs.marginBottom) + gapY;
+    probe.remove(); els.length = 0;
+    wrap.classList.add("virt");
+  };
+  // columns across (or, in List, rows down) for the folder's size now
+  const arrange = () => {
+    if (details) return;
+    if (view === "list") {
+      lay.rows = Math.max(1, Math.floor((container.clientHeight - lay.padT - lay.padB + lay.gapY) / lay.rowP));
+      lay.cols = Math.ceil(n / lay.rows);
+      wrap.style.width = `${lay.padL + lay.cols * lay.colP + lay.padR}px`;
+    } else {
+      lay.cols = Math.max(1, Math.floor((container.clientWidth - lay.padL - lay.padR + lay.gapX) / lay.colP));
+      lay.rows = Math.ceil(n / lay.cols);
+      wrap.style.height = `${lay.padT + lay.rows * lay.rowP - lay.gapY + lay.padB}px`;
+    }
+  };
+  // where item i's cell is, in the folder's scrolling area
+  const cellRect = (i) => {
+    if (details) return { x: 0, y: lay.head + i * lay.rowH, w: lay.nameW, h: lay.rowH };
+    const [c, r] = view === "list" ? [Math.floor(i / lay.rows), i % lay.rows] : [i % lay.cols, Math.floor(i / lay.cols)];
+    return { x: lay.padL + c * lay.colP + lay.mL, y: lay.padT + r * lay.rowP + lay.mT, w: lay.w, h: lay.h, c, r };
+  };
+  const drawn = new Set();
+  let shown = [-1, -1];
+  const paint = (force) => {
+    if (!lay) return;
+    const c = container;
+    let a, b;
+    if (details) {
+      a = Math.floor((c.scrollTop - lay.head) / lay.rowH) - 10;
+      b = Math.ceil((c.scrollTop + c.clientHeight) / lay.rowH) + 10;
+    } else if (view === "list") {
+      a = (Math.floor((c.scrollLeft - lay.padL) / lay.colP) - 1) * lay.rows;
+      b = (Math.ceil((c.scrollLeft + c.clientWidth) / lay.colP) + 1) * lay.rows;
+    } else {
+      a = (Math.floor((c.scrollTop - lay.padT) / lay.rowP) - 1) * lay.cols;
+      b = (Math.ceil((c.scrollTop + c.clientHeight) / lay.rowP) + 1) * lay.cols;
+    }
+    a = Math.max(0, a); b = Math.min(n, b);
+    if (!force && a === shown[0] && b === shown[1]) return;
+    shown = [a, b];
+    for (const i of drawn) if (i < a || i >= b) { els[i]?.remove(); delete els[i]; drawn.delete(i); }
+    if (details) {
+      // rows a..b between two spacers as tall as the rows left out
+      const sp = (h) => { const tr = el("tr", "vsp"); tr.innerHTML = `<td colspan="${cols.length}" style="height:${h}px;padding:0"></td>`; if (!h) tr.style.display = "none"; return tr; };
+      const rows = [];
+      for (let i = a; i < b; i++) { rows.push(els[i] || build(i)); drawn.add(i); }
+      tbody.replaceChildren(sp(a * lay.rowH), ...rows, sp((n - b) * lay.rowH));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (let i = a; i < b; i++) {
+      if (els[i] && !force) continue;
+      const e = els[i] || build(i);
+      const r = cellRect(i);
+      e.style.left = `${r.x - lay.mL}px`;
+      e.style.top = `${r.y - lay.mT}px`;
+      if (!small) e.style.height = `${lay.h}px`;
+      if (!e.parentNode) frag.appendChild(e);
+      drawn.add(i);
+    }
+    wrap.appendChild(frag);
+  };
+  // bring item i into sight
+  const reveal = (i) => {
+    if (!items[i]) return;
+    if (!virt) { els[i]?.scrollIntoView({ block: "nearest" }); return; }
+    const r = cellRect(i), c = container, top = details ? lay.head : 0;
+    if (r.y - top < c.scrollTop) c.scrollTop = r.y - top;
+    else if (r.y + r.h > c.scrollTop + c.clientHeight) c.scrollTop = r.y + r.h - c.clientHeight;
+    if (view === "list") {
+      if (r.x < c.scrollLeft) c.scrollLeft = r.x;
+      else if (r.x + r.w > c.scrollLeft + c.clientWidth) c.scrollLeft = r.x + r.w - c.clientWidth;
+    }
+    paint();
+  };
+  if (virt) {
+    measure();
+    arrange();
+    container.onscroll = () => paint();
+    let lastW = container.clientWidth, lastH = container.clientHeight;
+    container._ro = new ResizeObserver(() => {
+      if (container.clientWidth === lastW && container.clientHeight === lastH) return;
+      lastW = container.clientWidth; lastH = container.clientHeight;
+      // the item at the top left stays there when the columns (or List's rows) change
+      const c = container, list = view === "list";
+      const top = details ? 0 : list ? Math.max(0, Math.floor((c.scrollLeft - lay.padL) / lay.colP)) * lay.rows
+        : Math.max(0, Math.floor((c.scrollTop - lay.padT) / lay.rowP)) * lay.cols;
+      arrange();
+      if (!details && top) { const r = cellRect(Math.min(top, n - 1)); if (list) c.scrollLeft = r.x - lay.mL; else c.scrollTop = r.y - lay.mT; }
+      paint(true);
+    });
+    container._ro.observe(container);
+    paint(true);
+  }
+
   // A drag on the folder's background draws the selection box (Ctrl: added); the folder scrolls when it goes past an edge
   container.onmousedown = (ev) => {
     if (!(ev.target === container || ev.target.classList.contains("view-" + view))) return;
     container.focus();
     const base = ev.ctrlKey ? new Set(sel.set) : new Set();
     if (!ev.ctrlKey) select(-1);
-    if (ev.button !== 0 || !els.length) return;
+    if (ev.button !== 0 || !n) return;
     const cr = container.getBoundingClientRect();
     const toC = (x, y) => [x - cr.left + container.scrollLeft, y - cr.top + container.scrollTop];   // the folder's own coordinates
     const [sx, sy] = toC(ev.clientX, ev.clientY);
-    const boxes = els.map((e) => partsOf(e).map((p) => {
-      const r = p.getBoundingClientRect(), [l, t] = toC(r.left, r.top);
-      return [l, t, l + r.width, t + r.height];
-    }));
+    // a big folder: each item's cell; else its icon and name as drawn
+    const boxes = virt ? items.map((_, i) => { const r = cellRect(i); return [[r.x, r.y, r.x + r.w, r.y + r.h]]; })
+      : els.map((e) => partsOf(e).map((p) => {
+        const r = p.getBoundingClientRect(), [l, t] = toC(r.left, r.top);
+        return [l, t, l + r.width, t + r.height];
+      }));
     let box = null, last = null;
     const update = () => {
       if (!last) return;
@@ -700,22 +867,23 @@ function renderItems(container, items, view, opts) {
   container.tabIndex = 0;
   let typed = "", typedAt = 0;
   container.onkeydown = (ev) => {
-    const n = items.length;
     if (ev.key === "Backspace") { opts.onBack?.(); ev.preventDefault(); return; }
     if (ev.key === "F5") { ev.preventDefault(); opts.onRefresh?.(); return; }
     if (!n) return;
     if (ev.key === "Enter" && ev.altKey) { const it = items[sel.idx]; if (it?.kind === "game") showProps(it.g); return; }
     if (ev.key === "a" && ev.ctrlKey) { ev.preventDefault(); setSel(range(0, n - 1), Math.max(sel.idx, 0)); return; }
     if (ev.key === "Enter") { if (sel.set.size > 1) openMany(selectedAll(), opts); else open(sel.idx); return; }
-    const vertical = view === "details" || view === "list";
-    const keys = { ArrowRight: view === "details" ? 0 : 1, ArrowLeft: view === "details" ? 0 : -1, Home: -1e9, End: 1e9 };
+    const vertical = details || view === "list";
+    const keys = { ArrowRight: details ? 0 : 1, ArrowLeft: details ? 0 : -1, Home: -1e9, End: 1e9 };
     if (ev.key in keys || ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
       let i = Math.max(sel.idx, 0);
+      const down = ev.key === "ArrowDown";
       if (ev.key in keys) i = sel.idx < 0 ? 0 : Math.min(n - 1, Math.max(0, i + keys[ev.key]));
-      else if (vertical) i = Math.min(n - 1, Math.max(0, i + (ev.key === "ArrowDown" ? 1 : -1)));
+      else if (vertical) i = Math.min(n - 1, Math.max(0, i + (down ? 1 : -1)));
+      else if (virt) { const j = i + (down ? lay.cols : -lay.cols); if (j >= 0 && j < n) i = j; }
       else {
-        const cur = els[i].getBoundingClientRect(), down = ev.key === "ArrowDown";
+        const cur = els[i].getBoundingClientRect();
         for (let k = i + (down ? 1 : -1); k >= 0 && k < n; k += down ? 1 : -1) {
           const r = els[k].getBoundingClientRect();
           if (Math.abs(r.left - cur.left) < 4 && (down ? r.top > cur.top : r.top < cur.top)) { i = k; break; }
@@ -1070,7 +1238,8 @@ function openFolder(node, { explore = false } = {}) {
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
       if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
     } else if (!it) {
-      if (n.type === "coll") h += `${gamesOf(n.c).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
+      if (n.type === "coll" || n.type === "group") h += `${folderItems(n).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
+      if (n.type === "by") h += `The games of every collection, in a folder for each ${{ g: "genre", y: "year", d: "developer", p: "publisher" }[n.by]}.<br><br>`;
       h += "Select an item to view its description.";
     } else if (it.kind === "file") {
       h += `<b>${esc(it.name)}</b>${esc(ftype(it.ext).type)}${it.src === "x" ? "<br>Size: " + fmtSize(it.size) : ""}`;
@@ -1113,7 +1282,7 @@ function openFolder(node, { explore = false } = {}) {
   const treeKids = (n) => {
     switch (n.type) {
       case "desktop": return [MYCOMP, ROOT, { type: "bin" }];
-      case "mycomputer": case "root": return folderItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
+      case "mycomputer": case "root": case "by": return folderItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
       case "coll": return gamesOf(n.c).filter((g) => isExo(g)).sort((a, b) => a.t.localeCompare(b.t)).map((g) => child(n, { type: "game", g }));
       case "game": return n.g.x ? [extrasNode(n.g, n)] : [];
       case "extras": return extrasItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
@@ -1121,7 +1290,7 @@ function openFolder(node, { explore = false } = {}) {
     }
   };
   const mayHaveKids = (n) => (n.type === "extras" ? !EXTRAS.has(exKey(n)) || treeKids(n).length > 0
-    : n.type === "coll" ? gamesOf(n.c).some(isExo) : n.type === "game" ? !!n.g.x : ["desktop", "mycomputer", "root"].includes(n.type));
+    : n.type === "coll" ? gamesOf(n.c).some(isExo) : n.type === "game" ? !!n.g.x : ["desktop", "mycomputer", "root", "by"].includes(n.type));
   let troot = null, tsel = null, tbuild = 0;
   // lines: for each level above, whether a dotted line runs down there (that ancestor has more below it)
   const tnode = (n, depth, lines, last, parentEl) => {
@@ -1257,6 +1426,7 @@ function openFolder(node, { explore = false } = {}) {
     $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
     list = renderItems(content, items, st.view, {
       columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]]
+        : st.node.type === "group" ? [["t", "Name", 280], ["in", "In Folder", 150], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["g", "Genre", 150]]
         : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
         : undefined,
       onOpen: (it) => openItem(it),
@@ -2525,6 +2695,16 @@ function demo() {
   if (d === "welcome") showWelcome();
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
+  if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
+  if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
+  if (d === "bigfolder" || d === "bigthumbs" || d === "bigdetails" || d === "biglist") {
+    store.set("view", { bigfolder: "large", bigthumbs: "thumbs", bigdetails: "details", biglist: "list" }[d]);
+    showAll = true; applyFilter();
+    const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
+    W.toggleMax(); store.set("view", "large");
+    // down a long way, then select one there
+    setTimeout(() => { const c = $(".content", W.body); if (d === "biglist") c.scrollLeft = 20000; else c.scrollTop = 30000; setTimeout(() => $$(".item, tbody tr:not(.vsp)", c)[30]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })), 100); }, 300);
+  }
   if (d === "help") showHelp("start");
   if (d === "helpindex") { const W = showHelp("uninstall"); setTimeout(() => { $$(".tab", W.body)[1].dispatchEvent(new MouseEvent("mousedown")); const q = $(".hhq", W.body); q.value = "sav"; q.oninput(); }, 100); }
   if (d === "helpsearch") { const W = showHelp("way"); setTimeout(() => { $$(".tab", W.body)[2].dispatchEvent(new MouseEvent("mousedown")); const q = $(".hhs", W.body); q.value = "dosbox"; $(".hhlist", W.body).click(); }, 100); }

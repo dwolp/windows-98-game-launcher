@@ -350,6 +350,10 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .view-large .item .lb, .view-thumbs .item .lb { max-height: none; overflow: visible; }
 .item .lb .full { display: none; }
 .item.sel.focus { position: relative; z-index: 1; }
+/* a big folder: each item in its cell, only those on screen */
+.virt { position: relative; }
+.virt > .item, .virt > .item.sel.focus { position: absolute; }
+.virt > .item:not(.sel) .lb, .virt > .item:not(.focus) .lb { max-height: 30px; overflow: hidden; }   /* two lines, as the cell has room for */
 .item.sel.focus .lb .short { display: none; }
 .item.sel.focus .lb .full { display: inline; }
 

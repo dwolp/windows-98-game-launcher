@@ -236,6 +236,10 @@ body:not(.booted) #taskbar { display: none; }
 .webview h1 { font: bold 19px/1.15 Verdana, sans-serif; margin: 4px 0 6px; word-wrap: break-word; letter-spacing: -.5px; }
 .webview .wvline { height: 2px; margin: 0 0 12px; background: linear-gradient(90deg, #000080, #3a8ee6 45%, #ffd700 80%, #fff); }
 .webview b { display: block; margin-top: 2px; font-size: 12px; }
+/* a game's links in the web view (Play / Install, Properties): Windows 98's blue underlined links */
+.webview .wvlinks { display: flex; gap: 12px; margin-top: 8px; }
+.webview .wvlinks a { color: #0000ff; text-decoration: underline; cursor: pointer; }
+.webview .wvlinks a:hover { color: #ff0000; }
 .webview .art { display: block; margin: 10px 0; max-width: 170px; max-height: 220px; box-shadow: 2px 2px 0 #808080; image-rendering: auto; }
 .webview .desc { margin-top: 8px; color: #333; }
 .webview .pie { width: 112px; height: 70px; margin: 12px 0 8px; position: relative; }

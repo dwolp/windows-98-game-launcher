@@ -1220,7 +1220,7 @@ function openFolder(node, { explore = false } = {}) {
       <div class="band menuband"><div class="menubar"></div><div class="throbber"><div></div></div></div>
       <div class="band tb"></div>
       <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai"></span><span class="t"></span><button class="btn ddb" tabindex="-1">6</button></div></div>
-        <div class="filt"><span>Fi<u>l</u>ter</span><input class="field fq" spellcheck="false" autocomplete="off" title="Show only what has these words in its name (Ctrl+F; Esc clears it)"></div></div>
+        <div class="filt"><span>Fi<u>l</u>ter</span><input class="field fq" spellcheck="false" autocomplete="off" title="Show only the games with these words in their name, year, developer or publisher (Ctrl+F; Esc clears it)"></div></div>
     </div>
     <div class="exrow"><div class="fbar"><div class="fbhead"><span>Folders</span><button class="btn cbtn fbx" tabindex="-1" title="Close">${glyph("close")}</button></div>
       <div class="ftree" tabindex="0"></div></div><div class="fsplit"></div>
@@ -1240,11 +1240,23 @@ function openFolder(node, { explore = false } = {}) {
   // the Filter box: only the items whose name has all its words (another folder starts unfiltered)
   const fq = $(".fq", W.body);
   st.q = "";
-  const nav = () => { sound("nav"); throb(); st.q = fq.value = ""; render(); };
-  const go = (n) => { st.back.push(st.node); st.fwd = []; st.node = n; nav(); };
-  const up = () => { if (st.node.parent) go(st.node.parent); };
-  const back = () => { if (st.back.length) { st.fwd.push(st.node); st.node = st.back.pop(); nav(); } };
-  const fwd = () => { if (st.fwd.length) { st.back.push(st.node); st.node = st.fwd.pop(); nav(); } };
+  // Where you are in a folder: scrolled to, what's selected, the filter. Back and Forward take you back to it,
+  // and a refresh, a sort or another view keeps it.
+  const itemKey = (it) => (!it ? null : it.kind === "game" ? "g:" + it.g.id : it.kind === "folder" ? "f:" + nodePath(it.node) : "n:" + itemName(it));
+  const place = () => ({ top: content.scrollTop, left: content.scrollLeft, sel: itemKey(list?.selected()), q: st.q });
+  const here = () => ({ node: st.node, ...place() });
+  const nav = (r) => { sound("nav"); throb(); st.q = fq.value = r?.q || ""; render(r || null); };
+  const go = (n, r) => { st.back.push(here()); st.fwd = []; st.node = n; nav(r); };
+  // Up: the folder you were in is selected in its parent, as Windows does
+  const up = () => { const c = st.node; if (c.parent) go(c.parent, { sel: "f:" + nodePath(c), reveal: true }); };
+  const back = () => { if (st.back.length) { st.fwd.push(here()); const h = st.back.pop(); st.node = h.node; nav(h); } };
+  const fwd = () => { if (st.fwd.length) { st.back.push(here()); const h = st.fwd.pop(); st.node = h.node; nav(h); } };
+  // the mouse's back and forward buttons, and Alt+Left / Alt+Right
+  W.el.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.button === 3 ? back() : fwd(); } });
+  W.el.addEventListener("mousedown", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+  W.el.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.target.closest?.("input")) { e.preventDefault(); e.key === "ArrowLeft" ? back() : fwd(); }
+  });
   const bBack = tbtn("back", "Back", back, true), bFwd = tbtn("forward", "Forward", fwd, true), bUp = tbtn("up", "Up", up);
   sepb(); for (const [k, l] of [["cut", "Cut"], ["copy", "Copy"], ["paste", "Paste"]]) tbtn(k, l, () => {}).classList.add("dis");
   sepb(); tbtn("undo", "Undo", () => {}).classList.add("dis");
@@ -1254,14 +1266,33 @@ function openFolder(node, { explore = false } = {}) {
   sepb(); tbtn("views", "Views", (e, b) => { const r = b.getBoundingClientRect();
     openMenu([...viewItems(), { sep: true }, { label: "Show &Uninstalled Games", check: showAll, action: () => setShowAll(!showAll) }], r.left, r.bottom); }, true);
   const viewItems = () => VIEWS.map(([v, l]) => ({ label: l, radio: st.view === v, action: () => setView(v) }));
-  const setView = (v) => { st.view = v; store.set("view", v); render(); };
+  // Each folder keeps its own view and sort order (as Windows 98 did); a folder opened the first time opens in
+  // the view of the folder you came from (in a new window: the view used last), and keeps it. Game folders share one, and Extras folders one, rather than one for each game.
+  const prefKey = (n) => (n.type === "coll" ? "coll:" + n.c : n.type === "by" || n.type === "group" ? n.type + ":" + n.by : n.type);
+  const savePrefs = () => { const p = store.get("folderprefs", {}); p[prefKey(st.node)] = { view: st.view, sort: st.sort, desc: st.desc }; store.set("folderprefs", p); };
+  const loadPrefs = () => {
+    const p = store.get("folderprefs", {})[prefKey(st.node)];
+    st.view = p?.view || st.view || store.get("view", "large");   // the first time: as the folder you came from
+    if (p?.sort && (!PLAY_KEYS.includes(p.sort) || st.node.type === "played")) { st.sort = p.sort; st.desc = !!p.desc; }
+    else if (st.node.type === "played") { st.sort = "ps"; st.desc = true; }   // Most Played: the most played first
+    else { st.sort = "t"; st.desc = false; }
+    if (!p) savePrefs();   // a folder keeps the view it first opened in, whatever is picked in another later
+  };
+  const setView = (v) => { const r = place(); st.view = v; store.set("view", v); savePrefs(); render({ sel: r.sel, reveal: true }); };
+  const setSort = (k, desc) => { const r = place(); st.sort = k; st.desc = desc; savePrefs(); render({ sel: r.sel, reveal: true, q: st.q }); };
   const describe = (it) => {
     const n = st.node;
     let h = `${img(nodeIcon(n))}<h1>${esc(nodeName(n))}</h1><div class="wvline"></div>`;
+    // a game's links, as Windows 98's web view folders had: Play (Install when it isn't), Properties
+    const links = (g) => `<div class="wvlinks"><a class="wvplay" href="#">${g.i || !isExo(g) ? "Play" : "Install"}</a><a class="wvprops" href="#">Properties</a></div>`;
+    const linked = (g) => { if (!g) return; const p = $(".wvplay", wv), q = $(".wvprops", wv);
+      if (p) p.onclick = (e) => { e.preventDefault(); openGame(g); };
+      if (q) q.onclick = (e) => { e.preventDefault(); showProps(g); }; };
     if (!it && n.type === "game") {
       const g = n.g;
-      h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${links(g)}`;
       if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
+      wv.innerHTML = h; linked(g); return;
     } else if (!it) {
       if (n.type === "coll" || n.type === "group" || n.type === "all") h += `${folderItems(n).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
       if (n.type === "by") h += `The games of every collection, in a folder for each ${{ g: "genre", y: "year", d: "developer", p: "publisher" }[n.by]}.<br><br>`;
@@ -1273,7 +1304,7 @@ function openFolder(node, { explore = false } = {}) {
       h += `<b>${esc(it.name)}</b>${esc(it.desc || "")}`;
     } else if (it.kind === "game") {
       const g = it.g;
-      h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
+      h += `<b>${esc(g.t)}</b>${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.d ? "<br>" + esc(g.d) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${it.binned ? "" : links(g)}`;
       if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
       h += `<div class="desc"></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
@@ -1294,6 +1325,7 @@ function openFolder(node, { explore = false } = {}) {
       h += `<b>${esc(itemName(it))}</b>${it.node.type === "control" ? "System Folder" : "File Folder"}`;
     }
     wv.innerHTML = h;
+    if (it?.kind === "game" && !it.binned) linked(it.g);
   };
   const fitWeb = () => wv.classList.toggle("hidden", !st.web || $(".explorebox", W.body).offsetWidth < 520);
 
@@ -1427,19 +1459,28 @@ function openFolder(node, { explore = false } = {}) {
   };
   const openItem = (it) => (it.kind === "folder" ? go(it.node) : it.kind === "applet" || it.kind === "action" ? it.open()
     : it.kind === "file" ? openFile(it, items) : it.binned ? showProps(it.g) : openGame(it.g));
-  const render = () => {
+  // r: where to be afterwards ({top, left, sel, reveal}); null: the top; left out: where it is now (a refresh)
+  const render = (r) => {
+    const to = r === undefined ? place() : r;
     if (st.node.type === "extras" && !EXTRAS.has(exKey(st.node))) {
       const n = st.node;
       $(".s1", W.body).textContent = "Loading...";
-      loadExtras(n).then(() => { if (st.node === n) render(); }).catch((e) => { content.innerHTML = ""; $(".s1", W.body).textContent = e.message; });
+      loadExtras(n).then(() => { if (st.node === n) render(to); }).catch((e) => { content.innerHTML = ""; $(".s1", W.body).textContent = e.message; });
     }
-    if (st.node.type === "played" && st.sortFor !== st.node) { st.sort = "ps"; st.desc = true; }
-    else if (st.node.type !== "played" && PLAY_KEYS.includes(st.sort)) { st.sort = "t"; st.desc = false; }
-    st.sortFor = st.node;
+    if (st.prefsFor !== st.node) { st.prefsFor = st.node; loadPrefs(); }
     items = folderItems(st.node);
     const total = items.length, words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) items = items.filter((it) => { const t = itemName(it).toLowerCase(); return words.every((w) => t.includes(w)); });
+    // the filter: every word in the name, or in the name, year, developer and publisher together
+    // ("sierra 1990"); the games whose names have them come first
+    const byName = new Set();
+    if (words.length) items = items.filter((it) => {
+      const t = itemName(it).toLowerCase();
+      if (words.every((w) => t.includes(w))) { byName.add(it); return true; }
+      const more = it.kind === "game" ? `${t} ${it.g.y || ""} ${it.g.d || ""} ${it.g.p || ""}`.toLowerCase() : t;
+      return words.every((w) => more.includes(w));
+    });
     items = sortItems(items, st.sort, st.desc);   // after the filter: only what's shown is sorted
+    if (words.length && byName.size < items.length) items = [...items.filter((it) => byName.has(it)), ...items.filter((it) => !byName.has(it))];
     W.setTitle((st.tree ? "Exploring - " : "") + nodeName(st.node));
     syncTree();
     W.setIcon(nodeIcon(st.node, true));
@@ -1464,7 +1505,7 @@ function openFolder(node, { explore = false } = {}) {
         $(".s1", W.body).textContent = n > 1 ? `${n} object(s) selected` : it ? (it.kind === "game" ? `${COLL_TYPE[it.g.c]}${it.g.y ? ", " + it.g.y : ""}${it.g.r ? " - plays in " + RUNS_TEXT(it.g) : ""}`
           : it.kind === "file" ? `${ftype(it.ext).type}${it.size != null && it.src === "x" ? ", " + fmtSize(it.size) : ""}` : itemName(it)) : count;
       },
-      onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; render(); },
+      onSort: (k) => setSort(k, st.sort === k ? !st.desc : false),
       onBack: up, onRefresh: () => loadGames().then(() => refreshAll()),
       onBackground: (ev) => openMenu([
         { label: "&View", sub: viewItems },
@@ -1472,29 +1513,32 @@ function openFolder(node, { explore = false } = {}) {
         { label: "Arrange &Icons", sub: arrangeItems },
         { label: "Line &Up Icons", disabled: true },
         { sep: true },
-        { label: "R&efresh", action: render },
+        { label: "R&efresh", action: () => render() },
         { sep: true },
         { label: "&Paste", disabled: true }, { label: "Paste &Shortcut", disabled: true },
         { sep: true },
         { label: "P&roperties", action: () => showFolderProps(st.node) },
       ], ev.clientX, ev.clientY),
     });
-    content.scrollTop = 0;
+    content.scrollTop = to?.top || 0;
+    content.scrollLeft = to?.left || 0;
+    if (to?.sel) { const i = items.findIndex((it) => itemKey(it) === to.sel); if (i >= 0) list.select(i, !!to.reveal); }
     // the Folders tree keeps the keyboard while you walk it, and the Filter box while you type
     if (!ftree.contains(document.activeElement) && document.activeElement !== fq) content.focus();
   };
   let fqTimer = 0;
-  fq.oninput = () => { clearTimeout(fqTimer); fqTimer = setTimeout(() => { if (fq.value !== st.q) { st.q = fq.value; render(); } }, 120); };
+  // a new filter: its matches from the top
+  fq.oninput = () => { clearTimeout(fqTimer); fqTimer = setTimeout(() => { if (fq.value !== st.q) { st.q = fq.value; render(null); } }, 120); };
   fq.onkeydown = (e) => {
     if (e.key === "Escape" && fq.value) { e.preventDefault(); e.stopPropagation(); fq.value = ""; fq.oninput(); }
-    else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); clearTimeout(fqTimer); if (fq.value !== st.q) { st.q = fq.value; render(); } content.focus(); }
+    else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); clearTimeout(fqTimer); if (fq.value !== st.q) { st.q = fq.value; render(null); } content.focus(); }
   };
   W.el.addEventListener("keydown", (e) => {
     if ((e.ctrlKey && e.key.toLowerCase() === "f") || (e.altKey && e.key.toLowerCase() === "l")) { e.preventDefault(); fq.focus(); fq.select(); }
   });
   const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"],
     ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : [])]
-    .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => { st.sort = k; st.desc = PLAY_KEYS.includes(k); render(); } }));
+    .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => setSort(k, PLAY_KEYS.includes(k)) }));
   const openSel = () => { const it = list?.selected(); if (it) openItem(it); };
   menuBar($(".menubar", W.body), {
     File: () => [
@@ -3406,7 +3450,7 @@ function helpBooks() {
         <p>There are several ways to get to a game:</p>
         <ul><li>Double-click <b>My Games</b> on the desktop. Each collection has its own folder, and <b>All Games</b> has the games of every collection.</li>
         <li>On the <b>Start</b> menu, point to <b>Programs</b>, and then to a collection.</li>
-        <li>In a folder, type part of a name in the <b>Filter</b> box right of the Address bar (or press CTRL+F). Only the games with those words in their names are shown. Press ESC to show them all again.</li>
+        <li>In a folder, type part of a name in the <b>Filter</b> box right of the Address bar (or press CTRL+F). Only the games with those words in their names, years, developers or publishers are shown (try "sierra" or "1995"), the ones with them in their names first. Press ESC to show them all again.</li>
         <li>On the <b>Start</b> menu, point to <b>Find</b>, and then click <b>Files or Folders</b> to find a game by name.</li>
         <li><b>Favorites</b> on the Start menu has the games you added to it. <b>Documents</b> has the ones you played lately.</li>
         <li>In My Games, <b>Recently Played</b> and <b>Most Played</b> list what you played from this desktop, with play times.</li></ul>

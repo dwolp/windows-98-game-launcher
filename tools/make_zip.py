@@ -2,8 +2,8 @@
 
     py tools\\make_zip.py
 
-Builds the app (cargo build --release) and writes dist\\Windows 98 SE.zip with:
-  Windows 98 SE.exe, web\\ (with the Windows 98 files), kit\\ (the eXo kit,
+Builds the app (cargo build --release) and writes dist\\Windows 98 Game Launcher.zip with:
+  Windows 98 Game Launcher.exe, web\\ (with the Windows 98 files), kit\\ (the eXo kit,
   without this computer's collection paths) and README.txt. Nothing personal goes in: no
   settings.json, recent.json, plays.json, games cache or webview profile.
 """
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KIT = Path(r"E:\rust-dos\rust-dos\exo-kit")
 EXE = ROOT / "tauri" / "target" / "release" / "windows98se.exe"
 DIST = ROOT / "dist"
-NAME = "Windows 98 SE"
+NAME = "Windows 98 Game Launcher"
 
 # The kit's program and its games lists; not its caches, logs, backups or profile maps
 KIT_FILES = ["kit.ps1", "README.txt", "games.txt", "dos-games.txt", "win3x-games.txt",
@@ -35,13 +35,13 @@ KIT_INI = """# eXo + Rust-DOS kit settings
 # Close Rust-DOS when the game ends (true), or stay at the DOS prompt (false).
 closeonexit=true
 # Where each collection's games play: rustdos (the games in its games list play in Rust-DOS)
-# or exo (all of them eXo's way). Windows 98 SE's Games Setup > Collections changes these.
+# or exo (all of them eXo's way). Windows 98 Game Launcher's Games Setup > Collections changes these.
 exoin=rustdos
 exodosin=rustdos
 exowin3xin=rustdos
 """
 
-README = """Windows 98 SE - a Windows 98 desktop for the eXo collections
+README = """Windows 98 Game Launcher - a Windows 98 desktop for the eXo collections
 =========================================================
 
 It plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x) and games you add
@@ -56,10 +56,10 @@ Setting it up on a new computer
    unless Games Setup > Folders says otherwise.
    (Bring rust-dos.conf from the old computer if you want Rust-DOS's own settings.)
 
-3. Unzip this folder anywhere and start "Windows 98 SE.exe" (a desktop shortcut to it is
+3. Unzip this folder anywhere and start "Windows 98 Game Launcher.exe" (a desktop shortcut to it is
    handy). It needs Microsoft Edge WebView2, which Windows 11 has.
 
-4. Windows 98 SE Setup opens the first time:
+4. Windows 98 Game Launcher Setup opens the first time:
    - How to play eXo's games: eXo's way, or in Rust-DOS (pick its folder). If Rust-DOS's
      folder has no eXo kit, Setup puts the one in kit\\ (in this folder) there as exo-kit\\.
    - Collections: tick each one you have and pick its folder. With Rust-DOS, Finish writes

@@ -1,10 +1,10 @@
-"""Screenshot check for the Windows 98 SE desktop.
+"""Screenshot check for the Windows 98 Game Launcher desktop.
 
     py tools\\check.py            all views
     py tools\\check.py start tip  only these
 
 Builds the app if its Rust code changed, starts a read-only copy of its backend
-("Windows 98 SE.exe" --serve --read-only) on port 8099 (no POST can change
+("Windows 98 Game Launcher.exe" --serve --read-only) on port 8099 (no POST can change
 anything, and app.js blocks writes in demo mode too), opens every demo view in
 headless Edge, waits until it has booted and its pictures and fonts are in,
 and writes shots\\index.html: this run next to the last one, with changed
@@ -122,14 +122,14 @@ def syntax_checks():
     # the backend: cargo builds it again only when its code changed
     r = subprocess.run(["cargo", "build", "--release"], cwd=TAURI, capture_output=True, text=True)
     out.append(("Rust build", r.returncode == 0, "\n".join(l for l in r.stderr.splitlines() if l.startswith(("error", "warning")))[-1500:]))
-    app = ROOT / "Windows 98 SE.exe"
+    app = ROOT / "Windows 98 Game Launcher.exe"
     if r.returncode == 0 and (not app.exists() or RUST_EXE.read_bytes() != app.read_bytes()):
         try:
             shutil.copyfile(RUST_EXE, app)
-            out.append(("new build in Windows 98 SE.exe", True, ""))
+            out.append(("new build in Windows 98 Game Launcher.exe", True, ""))
         except OSError:
             # the screenshots use the new build anyway (the server runs it from target\release)
-            out.append(("Windows 98 SE.exe not updated: the app is running (copy it after closing, or run the check again)", True, ""))
+            out.append(("Windows 98 Game Launcher.exe not updated: the app is running (copy it after closing, or run the check again)", True, ""))
     return out
 
 
@@ -241,7 +241,7 @@ def write_index(rows):
            ".NOTREADY,.err{background:#f99}.err{padding:4px;margin-top:6px;font:12px Consolas,monospace;white-space:pre-wrap}"
            "label{margin-left:12px;font-weight:normal}")
     out = [f"<!doctype html><meta charset=utf-8><title>Desktop98 check</title><style>{css}</style>",
-           f"<h1>Windows 98 SE desktop check, {stamp}<label><input type=checkbox id=ch> only changed or failing</label></h1>"]
+           f"<h1>Windows 98 Game Launcher desktop check, {stamp}<label><input type=checkbox id=ch> only changed or failing</label></h1>"]
     for name, state, note, errors in rows:
         flag = state in ("CHANGED", "NOT READY", "new") or errors
         out.append(f'<div class="v{"" if flag else " ok"}"><h2>{name}<span class="s {state.replace(" ", "")}">{state}</span> '

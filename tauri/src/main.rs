@@ -1,10 +1,10 @@
-//! Windows 98 SE: a Windows 98 style desktop for the eXo collections, our Rust-DOS
+//! Windows 98 Game Launcher: a Windows 98 style desktop for the eXo collections, our Rust-DOS
 //! launchers and PC games. A Tauri (WebView2) window shows the page in web\ (loaded from
 //! disk, so it can change without a build), and the backend answers its /api requests directly.
 //!
-//!   "Windows 98 SE.exe"                    a window (its size and place are kept in settings.json)
-//!   "Windows 98 SE.exe" --fullscreen       full screen (also: right-click the desktop > Full Screen, or F11; remembered)
-//!   "Windows 98 SE.exe" --serve [--read-only]   plain HTTP on 127.0.0.1:DESKTOP98_PORT (the screenshot check)
+//!   "Windows 98 Game Launcher.exe"                    a window (its size and place are kept in settings.json)
+//!   "Windows 98 Game Launcher.exe" --fullscreen       full screen (also: right-click the desktop > Full Screen, or F11; remembered)
+//!   "Windows 98 Game Launcher.exe" --serve [--read-only]   plain HTTP on 127.0.0.1:DESKTOP98_PORT (the screenshot check)
 #![windows_subsystem = "windows"]
 
 mod core;
@@ -183,7 +183,7 @@ fn main() {
             }
             let url: tauri::Url = "http://w98.localhost/".parse().unwrap();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("Windows 98 SE")
+                .title("Windows 98 Game Launcher")
                 .decorations(false) // the page draws Windows 98's title bar and border (host.js)
                 .inner_size(w, h)
                 .center()
@@ -280,7 +280,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Windows 98 SE")
+        .expect("error while starting Windows 98 Game Launcher")
         .run(move |_app, event| {
             if let tauri::RunEvent::Exit = event {
                 if remember {

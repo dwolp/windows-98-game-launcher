@@ -2,7 +2,7 @@
 name = "windows98se"
 version = "0.1.0"
 edition = "2021"
-description = "Windows 98 SE: a Windows 98 style desktop for the eXo collections and Rust-DOS"
+description = "Windows 98 Game Launcher: a Windows 98 style desktop for the eXo collections and Rust-DOS"
 
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }

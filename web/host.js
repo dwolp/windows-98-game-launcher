@@ -8,7 +8,7 @@
 (function () {
   const res = window.HOST98;             // null: the frame fills the space
   const app = !!window.NATIVE98;
-  document.title = "Windows 98 SE";
+  document.title = "Windows 98 Game Launcher";
   document.body.innerHTML = "";
   Object.assign(document.documentElement.style, { background: "#000", height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, { background: "#000", margin: "0", height: "100%", overflow: "hidden" });
@@ -24,7 +24,7 @@
   };
   // drawn at twice Windows 98's size (the bar is as tall as Windows 11's), so every line stays sharp
   const glyph = (k) => `<svg class="gl" width="32" height="28" viewBox="0 0 16 14" shape-rendering="crispEdges">${GL[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
-  shell.innerHTML = (app ? `<div class="titlebar"><img src="win98/icons/user-105-32.ico" width="24" height="24" alt="" draggable="false"><span class="tt">Windows 98 SE</span>
+  shell.innerHTML = (app ? `<div class="titlebar"><img src="win98/icons/user-105-32.ico" width="24" height="24" alt="" draggable="false"><span class="tt">Windows 98 Game Launcher</span>
       <button class="btn cbtn mn" tabindex="-1" title="Minimize">${glyph("min")}</button><button class="btn cbtn mx" tabindex="-1" title="Maximize">${glyph("max")}</button>
       <button class="btn cbtn close" tabindex="-1" title="Close">${glyph("close")}</button></div>` : "") + `<div class="apparea"></div>`;
   document.body.appendChild(shell);

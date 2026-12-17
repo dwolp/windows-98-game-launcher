@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Windows 98 SE",
+  "productName": "Windows 98 Game Launcher",
   "version": "0.1.0",
   "identifier": "local.windows98se.desktop",
   "build": { "frontendDist": "dist" },

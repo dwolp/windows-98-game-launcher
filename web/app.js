@@ -1,4 +1,4 @@
-// Windows 98 SE for the eXo collections, with or without Rust-DOS (Claude, 2026-12-15).
+// Windows 98 Game Launcher for the eXo collections, with or without Rust-DOS (Claude, 2026-12-15).
 // Icons, bitmaps, sounds and the font come from eXo's own Windows 98 SE.
 "use strict";
 
@@ -3145,7 +3145,7 @@ async function firstRunWizard() {
   const st = { rustdos: info.rustdosOk ? info.rustdos : "", useRd: !!info.rustdosOk, kitOk: info.kitOk,
     colls: Object.fromEntries(SETUP_COLLS.map(([k]) => { const c = info.collections.find((x) => x.key === k); return [k, { root: c?.found ? c.root : "", on: !!c?.found, games: c?.games || 0 }]; })) };
   let step = 0;
-  const W = createWindow({ title: "Windows 98 SE Setup", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
+  const W = createWindow({ title: "Windows 98 Game Launcher Setup", icon: "gamesetup", w: 506, h: 372, dialog: true, resizable: false, modal: true });
   W.body.innerHTML = `<div class="wiz"><img class="wizpic" src="${W98}bitmaps/appwiz-5000.png" alt=""><div class="wizpage"></div></div>
     <div class="etched" style="margin:0 11px"></div><div class="btnrow" style="padding-top:11px">${btnHtml("< &Back", "back")}${btnHtml("&Next >", "next default")}<span style="width:6px"></span>${btnHtml("Cancel", "cancel")}</div>`;
   const pg = $(".wizpage", W.body), back = $(".back", W.body), next = $(".next", W.body);
@@ -3154,7 +3154,7 @@ async function firstRunWizard() {
     back.disabled = step === 0;
     $("span", next).innerHTML = step === 3 ? "Finish" : "<u>N</u>ext &gt;";
     if (step === 0) {
-      pg.innerHTML = `<p><b>Welcome to Windows 98 SE Setup.</b></p>
+      pg.innerHTML = `<p><b>Welcome to Windows 98 Game Launcher Setup.</b></p>
         <p>This desktop plays the games of your eXo collections (eXoWin9x, eXoDOS, eXoWin3x), and games you add yourself.</p>
         <p>eXo's games start the way eXo starts them. If you have Rust-DOS, they can play in Rust-DOS instead.</p>
         <p>Setup asks about Rust-DOS, and where your eXo collections are.</p><p style="margin-top:22px">Click Next to continue.</p>`;
@@ -3180,7 +3180,7 @@ async function firstRunWizard() {
         if (!path) return;
         const r = await setupCall("/api/detect", { path });
         if (!r) return;
-        if (!r.found.length) return msgBox("Windows 98 SE Setup", `There are no eXo collections in or around ${esc(path)}.`, "warn");
+        if (!r.found.length) return msgBox("Windows 98 Game Launcher Setup", `There are no eXo collections in or around ${esc(path)}.`, "warn");
         const got = new Set();
         for (const f of r.found) if (!got.has(f.key)) { got.add(f.key); Object.assign(st.colls[f.key], { root: f.root, on: true, games: f.games }); }
         draw();
@@ -3193,7 +3193,7 @@ async function firstRunWizard() {
           const r = await setupCall("/api/detect", { path });
           if (!r) return;
           const f = r.found.find((x) => x.key === k);
-          if (!f) return msgBox("Windows 98 SE Setup", `There's no ${n} in ${esc(path)}.`, "warn");
+          if (!f) return msgBox("Windows 98 Game Launcher Setup", `There's no ${n} in ${esc(path)}.`, "warn");
           Object.assign(st.colls[k], { root: f.root, on: true, games: f.games });
           draw();
         };
@@ -3213,14 +3213,14 @@ async function firstRunWizard() {
       if (info.rustdos) { const r = await setupCall("/api/folder", { kind: "rustdos", path: "" }); if (!r) return; }
       st.kitOk = false;
     } else if (step === 1) {
-      if (!st.rustdos.trim()) return msgBox("Windows 98 SE Setup", "Type Rust-DOS's folder, or click Browse.", "warn");
+      if (!st.rustdos.trim()) return msgBox("Windows 98 Game Launcher Setup", "Type Rust-DOS's folder, or click Browse.", "warn");
       const r = await setupCall("/api/folder", { kind: "rustdos", path: st.rustdos.trim() });
       if (!r) return;
       st.kitOk = r.kitOk;
-      if (!r.kitOk) return msgBox("Windows 98 SE Setup", "The eXo + Rust-DOS kit couldn't be put in Rust-DOS's folder (exo-kit). eXo's games won't start in Rust-DOS without it.", "warn");
+      if (!r.kitOk) return msgBox("Windows 98 Game Launcher Setup", "The eXo + Rust-DOS kit couldn't be put in Rust-DOS's folder (exo-kit). eXo's games won't start in Rust-DOS without it.", "warn");
     } else if (step === 2) {
       const missing = SETUP_COLLS.find(([k]) => st.colls[k].on && !st.colls[k].root);
-      if (missing) return msgBox("Windows 98 SE Setup", `Pick the folder ${missing[1]} is in, or untick it.`, "warn");
+      if (missing) return msgBox("Windows 98 Game Launcher Setup", `Pick the folder ${missing[1]} is in, or untick it.`, "warn");
     } else if (step === 3) {
       next.disabled = back.disabled = true;
       for (const [k] of SETUP_COLLS) {
@@ -3262,7 +3262,7 @@ const WELCOME_TOPICS = [
     text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Plays in tab to choose where it starts, with its settings.<br><br>Click here to see the play log.",
     action: () => showPlayLog() },
 ];
-const welcomeText = () => `Windows 98 SE plays your old games: your eXo collections${RUSTDOS_OK ? ", in Rust-DOS where they can," : ""} and games of your own. Point to a topic on the left to find out more, or click it to start.`;
+const welcomeText = () => `Windows 98 Game Launcher plays your old games: your eXo collections${RUSTDOS_OK ? ", in Rust-DOS where they can," : ""} and games of your own. Point to a topic on the left to find out more, or click it to start.`;
 const welcomeTopics = () => WELCOME_TOPICS.filter((t) => RUSTDOS_OK ? !t.noRd : !t.rd).map((t) => t.noRdAction ? { ...t, action: t.noRdAction } : t);
 function showWelcome() {
   const old = [...WINS].find((w) => w.welcome);
@@ -3468,15 +3468,15 @@ function helpBooks() {
   const rd = RUSTDOS_OK, go = (k, what) => `<p class="hgo"><a data-go="${k}"><img src="${W98}bitmaps/hhctrl-SHORTCUT.png" alt=""></a> <a data-go="${k}">Click here</a> to open ${what}.</p>`;
   const steps = (...s) => `<ol>${s.map((x) => `<li>${x}</li>`).join("")}</ol>`;
   return [
-    { book: "Introducing Windows 98 SE", topics: [
-      { id: "start", t: "Welcome to Windows 98 SE", kw: ["welcome", "about this desktop", "eXo collections", "collections, eXo's"], html: `
-        <p>Windows 98 SE is a desktop for your old games. It shows the games of eXo's collections (eXoDOS, eXoWin3x and eXoWin9x) and the games you add yourself, the way Windows 98 would have.</p>
+    { book: "Introducing Windows 98 Game Launcher", topics: [
+      { id: "start", t: "Welcome to the Game Launcher", kw: ["welcome", "about this desktop", "eXo collections", "collections, eXo's"], html: `
+        <p>Windows 98 Game Launcher is a desktop for your old games. It shows the games of eXo's collections (eXoDOS, eXoWin3x and eXoWin9x) and the games you add yourself, the way Windows 98 would have.</p>
         <p>The games start as eXo starts them, in eXo's DOSBox${rd ? ", or in Rust-DOS" : ""}. Nothing about the collections is changed by looking around: only installing and uninstalling a game touches its folder.</p>
         <p>To find your way around, see:</p>
         <ul><li><a data-t="first">Getting started</a></li><li><a data-t="find">Finding a game</a></li><li><a data-t="play">Installing and playing a game</a></li></ul>
         ${go("welcome", "the Welcome screen")}` },
       { id: "first", t: "Getting started", kw: ["getting started", "Setup", "adding collections", "collections, adding", "Find All"], html: `
-        <p>The first time it starts, Windows 98 SE Setup asks which eXo collections you have and where they are.</p>
+        <p>The first time it starts, Windows 98 Game Launcher Setup asks which eXo collections you have and where they are.</p>
         <p><b>To add a collection later</b></p>
         ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Collections</b> tab, click <b>Add</b>.", "Pick the collection's folder, the one with eXo in it.")}
         ${go("setup", "Games Setup")}
@@ -3722,7 +3722,7 @@ function showHelp(topic) {
 // Games Setup > Start Over: this desktop forgets its setup and runs Setup again on a fresh start
 function startOver(setupW) {
   const W = dialog("Start Over", `<div class="msg">${img("question", 32)}<div class="t">
-      This desktop forgets the collections, Rust-DOS's folder and your PC games, and starts again with Windows 98 SE Setup.
+      This desktop forgets the collections, Rust-DOS's folder and your PC games, and starts again with Windows 98 Game Launcher Setup.
       ${KIT_OK ? "<br><br>The collection folders are also emptied in the eXo + Rust-DOS kit, so any desktop using this Rust-DOS has to add them again." : ""}
       eXo's games${KIT_OK ? ", Rust-DOS's profiles" : ""} and the games you added stay where they are.
       <label class="wizopt" style="margin-top:12px"><input type="checkbox" class="personal"> Also forget favorites, play times, recently played, desktop shortcuts, wallpaper and the other look settings</label>

@@ -4201,7 +4201,7 @@ function addGameWizard(prefill = {}, done) {
         st.pcs = m.games.map((g) => ({ ...g, program: g.programs[0].rel, on: true }));
         return go("pcmany");
       }
-      const s = await setupCall("/api/scan", { path: st.dir.trim() });
+      const s = await setupCall("/api/scan", { path: st.dir.trim(), deep: st.kind === "pc" });
       if (!s) return;
       if (st.scan?.dir !== s.dir) Object.assign(st, { name: s.name, year: s.year });
       st.scan = s;

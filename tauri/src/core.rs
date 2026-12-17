@@ -1957,7 +1957,9 @@ fn program_kind(f: &Path) -> &'static str {
     }
 }
 
-fn scan_game(path: &str) -> Result<Value, String> {
+/// deep: programs in subfolders too (a game for this PC); else only the folder's own, unless it has
+/// none and no CD images (a game installed in a folder of its own inside it, such as C\Game)
+fn scan_game(path: &str, deep: bool) -> Result<Value, String> {
     let d = PathBuf::from(pjoin(path, ""));
     if !d.is_dir() {
         return Err(format!("'{path}' isn't a folder."));
@@ -1976,7 +1978,10 @@ fn scan_game(path: &str) -> Result<Value, String> {
         })
         .unwrap_or_default();
     discs.sort();
-    let progs = find_programs(&d);
+    let mut progs = find_programs(&d, if deep { 3 } else { 0 });
+    if progs.is_empty() && discs.is_empty() && !deep {
+        progs = find_programs(&d, 3);
+    }
     // a modern Windows game (its biggest program) runs on this PC's Windows, not in Rust-DOS
     let mode = if !discs.is_empty() {
         "disc"
@@ -2005,7 +2010,7 @@ fn scan_many(path: &str) -> Result<Value, String> {
     subs.sort_by_key(|p| name_of(p).to_lowercase());
     let mut games = vec![];
     for sd in subs {
-        let progs: Vec<Value> = find_programs(&sd).into_iter().filter(|p| s(p, "kind") != "dos").collect();
+        let progs: Vec<Value> = find_programs(&sd, 3).into_iter().filter(|p| s(p, "kind") != "dos").collect();
         if progs.is_empty() {
             continue;
         }
@@ -2020,7 +2025,7 @@ fn scan_many(path: &str) -> Result<Value, String> {
 }
 
 /// The programs in a game's folder, to depth 3: the ones nearest the top first, big before small.
-fn find_programs(d: &Path) -> Vec<Value> {
+fn find_programs(d: &Path, max_depth: usize) -> Vec<Value> {
     let d = d.to_path_buf();
     let mut programs: Vec<(String, &'static str, u64, usize)> = vec![];
     let mut stack: Vec<(PathBuf, usize)> = vec![(d.clone(), 0)];
@@ -2047,7 +2052,7 @@ fn find_programs(d: &Path) -> Vec<Value> {
         if programs.len() > 300 {
             break 'walk;
         }
-        if depth + 1 < 4 && depth < 3 {
+        if depth < max_depth {
             for sd in subdirs.into_iter().rev() {
                 stack.push((sd, depth + 1));
             }
@@ -2247,7 +2252,7 @@ fn installed_programs(file: &str) -> Result<Value, String> {
     let conf = own_game(file).and_then(|g| own_profile(&g));
     let c = conf.and_then(|c| read_text(&c).ok()).and_then(|t| c_drive(&t));
     match c {
-        Some(c) if c.is_dir() => Ok(scan_game(&pstr(&c))?["programs"].clone()),
+        Some(c) if c.is_dir() => Ok(scan_game(&pstr(&c), true)?["programs"].clone()),   // the install's own folder, such as C:\GAME
         _ => Err("The game isn't installed yet: play it once to install it, then set its program.".into()),
     }
 }
@@ -2682,7 +2687,7 @@ fn post(r: &Req) -> Resp {
             Some(browse(s(&data, "path"), &exts))
         }
         "/api/detect" => Some(Ok(json!({"found": detect_collection(s(&data, "path"))}))),
-        "/api/scan" => Some(scan_game(s(&data, "path"))),
+        "/api/scan" => Some(scan_game(s(&data, "path"), data.get("deep").and_then(Value::as_bool).unwrap_or(false))),
         "/api/scanmany" => Some(scan_many(s(&data, "path"))),
         "/api/collection" => Some(if let Some(v) = data.get("exoWay").and_then(Value::as_bool) {
             // Games Setup > Collections: the whole collection eXo's way, or in Rust-DOS (its games list)

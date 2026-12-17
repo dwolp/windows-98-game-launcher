@@ -21,8 +21,7 @@ NAME = "Windows 98 Game Launcher"
 
 # The kit's program. Its kit.ini and games lists go in kit\defaults: the app makes kit.ini and the
 # lists from them on the first start, unless Rust-DOS's folder has an older kit (exo-kit\) to bring along.
-KIT_FILES = ["kit.ps1", "README.txt", "1 Apply games list.bat", "2 Apply DOS games list.bat",
-             "3 Apply Win3x games list.bat"]
+KIT_FILES = ["kit.ps1"]
 LISTS = ["games.txt", "dos-games.txt", "win3x-games.txt"]
 
 README = """Windows 98 Game Launcher - a Windows 98 desktop for the eXo collections

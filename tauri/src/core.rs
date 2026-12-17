@@ -1403,7 +1403,7 @@ fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()
     std::fs::write(&f, bytes)
 }
 
-/// The kit's apply for that collection (what "1 Apply games list.bat" runs), hidden.
+/// The kit's apply for that collection (kit.ps1 apply, dosapply or w3apply), hidden.
 /// Applies wait in a queue, one at a time (Setup adds several collections in a row).
 fn run_apply(c: &str) {
     queue_apply(c.to_string());

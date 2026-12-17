@@ -1,4 +1,4 @@
-# Which eXoWin9x games start in Rust-DOS. After editing, run "1 Apply games list.bat".
+# Which eXoWin9x games start in Rust-DOS. Windows 98 Game Launcher changes it: a game's Properties > Plays in.
 #
 #   *            every game that can (eXo has a DOSBox-X setup for it with its
 #                Windows 98), including ones you install later

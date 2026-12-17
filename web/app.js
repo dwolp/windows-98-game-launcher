@@ -92,7 +92,6 @@ const cmpN = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }
 async function loadGames() {
   const data = await api("/api/games");
   ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk; APPLYING = !!data.applying;
-  $("#qrust")?.classList.toggle("gone", !RUSTDOS_OK);
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -2248,16 +2247,18 @@ function buildTaskbar() {
   $("#start").onmousedown = (e) => { e.stopPropagation(); toggleStart(); };
   const q = $("#quick");
   const quick = [["showdesk", "Show Desktop", () => { for (const w of WINS) if (!w.dialog && !w.el.classList.contains("min")) w.minimize(); }],
-    ["folder", "My Games", () => openFolder(ROOT)], ["rustdos", "Rust-DOS Games List", () => launch("rustdos")]];
+    ["folder", "My Games", () => openFolder(ROOT)], ["control", "Control Panel", () => openFolder(child(MYCOMP, { type: "control" }))]];
   for (const [icon, title, fn] of quick) {
-    const b = el("div", "qbtn" + (icon === "rustdos" ? " gone" : ""), img(icon, 16));
-    if (icon === "rustdos") b.id = "qrust";
+    const b = el("div", "qbtn", img(icon, 16));
     b.title = title;
     b.onmousedown = (e) => e.stopPropagation();
     b.onclick = fn;
     q.appendChild(b);
   }
   $("#tray").insertAdjacentHTML("afterbegin", img("volume", 16, 'id="trayvol" title="Volume"'));
+  // the speaker opens Sounds (this desktop's own sounds; Windows' volume is Windows' own)
+  $("#trayvol").onmousedown = (e) => e.stopPropagation();
+  $("#trayvol").onclick = () => showSounds();
 }
 function tick() {
   const now = DEMO ? new Date(1998, 5, 25, 12, 0) : new Date();   // fixed in demos so screenshots compare

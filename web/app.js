@@ -54,6 +54,7 @@ const ICO = {
   winlogo: "user-105", display: "desk-100", showdesk: "shell32-35", shortcut: "shell32-30", explorer: "explorer-101",
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
+  ie: "iexplore-32528", iepage: "iexplore-32547", globe: "iexplore-32542",
   mplayerapp: "mplayer-10", gamesetup: "joy-102", addremove: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
@@ -1133,7 +1134,9 @@ function createWindow({ title, icon, w = 640, h = 440, x, y, resizable = true, d
         if (mode.includes("n")) { const h = Math.max(minH, r.height - dy); win.style.height = h + "px"; win.style.top = Math.max(0, r.bottom - h) + "px"; }
       }
     };
-    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); };
+    // a frame (Internet Explorer's page) would take the mouse while it's over it: not while dragging
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); document.body.classList.remove("dragging"); };
+    document.body.classList.add("dragging");
     addEventListener("mousemove", mv); addEventListener("mouseup", up);
   };
   $(".titlebar", win).onmousedown = (e) => { if (!e.target.closest("button")) drag(e, "move"); };
@@ -1653,6 +1656,7 @@ function startItems() {
     { label: "&Programs", icon: "programs", sub: () => [
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
       ...(RUSTDOS_OK ? [{ label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") }] : []),
+      { label: "Internet Explorer", icon: "ie", action: () => openBrowser() },
       { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
       { label: "Welcome To Windows", icon: "winlogo", action: showWelcome },
     ] },
@@ -2125,6 +2129,7 @@ function renderDesktop() {
   const icons = [
     { id: "mycomputer", name: "My Computer", icon: "computer", open: () => openFolder(MYCOMP), props: () => showFolderProps(MYCOMP) },
     { id: "mygames", name: "My Games", icon: "folder", open: () => openFolder(ROOT), props: () => showFolderProps(ROOT) },
+    { id: "ie", name: "Internet Explorer", icon: "ie", open: () => openBrowser() },
     { id: "bin", name: "Recycle Bin", icon: binFull ? "recyclefull" : "recycle", open: () => openFolder({ type: "bin" }), bin: true },
     ...store.get("shortcuts", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({
       id: "g:" + g.id, name: g.t, icon: gameIcon(g), open: () => openGame(g), game: g,
@@ -2323,12 +2328,270 @@ function lineUpDesktop() {
   renderDesktop();
 }
 
+// ------------------------------------------------------------------ Internet Explorer (1998 mode)
+// The web as it was in a year: the Wayback Machine's copies of pages (the backend's /api/web fetches
+// and rewrites them: links come back to it, pictures load from the archive, scripts are taken out).
+// The page shows in a sandboxed frame that runs no scripts; this window reads it (same origin) for its
+// address and title, and sends links meant for the whole window or a new one to the frame itself.
+const IETB = { back: 0, forward: 1, stop: 2, refresh: 3, home: 4, search: 5, favorites: 6, history: 12 };
+const IE_YEARS = Array.from({ length: 17 }, (_, i) => 1996 + i);
+const IE_SITES = [
+  ["Search the Web", [["Yahoo!", "www.yahoo.com"], ["AltaVista", "www.altavista.digital.com"], ["Excite", "www.excite.com"], ["Lycos", "www.lycos.com"],
+    ["HotBot", "www.hotbot.com"], ["Infoseek", "www.infoseek.com"], ["WebCrawler", "www.webcrawler.com"], ["Ask Jeeves", "www.askjeeves.com"], ["Google", "www.google.com"]]],
+  ["Games", [["id Software", "www.idsoftware.com"], ["Blizzard", "www.blizzard.com"], ["3D Realms", "www.3drealms.com"], ["Valve", "www.valvesoftware.com"],
+    ["LucasArts", "www.lucasarts.com"], ["Sierra", "www.sierra.com"], ["Westwood", "www.westwood.com"], ["Interplay", "www.interplay.com"],
+    ["Epic MegaGames", "www.epicgames.com"], ["Nintendo", "www.nintendo.com"], ["Sega", "www.sega.com"], ["PlayStation", "www.playstation.com"],
+    ["GameSpot", "www.gamespot.com"], ["IGN", "www.ign.com"], ["PC Gamer", "www.pcgamer.com"], ["Blue's News", "www.bluesnews.com"]]],
+  ["Hardware", [["3dfx", "www.3dfx.com"], ["NVIDIA", "www.nvidia.com"], ["Creative Labs", "www.creative.com"], ["Intel", "www.intel.com"], ["AMD", "www.amd.com"]]],
+  ["News", [["CNN", "www.cnn.com"], ["BBC News", "news.bbc.co.uk"], ["MSNBC", "www.msnbc.com"], ["The New York Times", "www.nytimes.com"], ["Wired", "www.wired.com"], ["Slashdot", "slashdot.org"]]],
+  ["Downloads", [["Download.com", "www.download.com"], ["TUCOWS", "www.tucows.com"], ["Shareware.com", "www.shareware.com"], ["WinFiles", "www.winfiles.com"]]],
+  ["Around the Web", [["GeoCities", "www.geocities.com"], ["Tripod", "www.tripod.com"], ["Angelfire", "www.angelfire.com"], ["Space Jam", "www.spacejam.com"],
+    ["Netscape", "home.netscape.com"], ["Microsoft", "www.microsoft.com"], ["Apple", "www.apple.com"], ["Amazon.com", "www.amazon.com"], ["eBay", "www.ebay.com"], ["AOL", "www.aol.com"]]],
+];
+let ieScrollCss = null;
+const ieAddr = (u) => (/^[a-z]+:\/\//i.test(u) ? u : "http://" + u);
+const ieSrc = (ts, u) => `/api/web?ts=${encodeURIComponent(ts)}&url=${encodeURIComponent(ieAddr(u))}`;
+const ieDate = (ts) => { const m = /^(\d{4})(\d\d)?(\d\d)?/.exec(ts || ""); if (!m) return "";
+  return m[2] ? new Date(+m[1], +m[2] - 1, +(m[3] || 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : m[1]; };
+
+// The start page: 1998's famous sites, for the year picked
+function ieStartPage(year) {
+  const groups = IE_SITES.map(([h, sites]) => `<td valign="top" width="33%"><font face="Arial" size="2"><b>${esc(h)}</b><br>
+    ${sites.map(([t, u]) => `<a href="${esc(ieSrc(String(year), u))}">${esc(t)}</a>`).join("<br>\n")}</font><br><br></td>`);
+  const rows = [];
+  for (let i = 0; i < groups.length; i += 3) rows.push(`<tr>${groups.slice(i, i + 3).join("")}</tr>`);
+  return `<html><head><title>Start Page</title><meta name="w98-start" content="1"></head>
+    <body bgcolor="#ffffff" link="#0000cc" vlink="#551a8b" style="margin:16px">
+    <table width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="#000080" style="padding:8px 12px">
+      <font face="Arial" size="5" color="#ffffff"><b>The Web in ${year}</b></font><br>
+      <font face="Arial" size="2" color="#c0c0ff">Pages as they were, from the Wayback Machine at web.archive.org</font></td></tr></table>
+    <p><font face="Times New Roman" size="3">Type an address in the <b>Address</b> bar, or pick a site. The <b>Year</b> box takes you to another year.
+    Old pages can take a while to come: the archive looks for the copy nearest the middle of the year.</font></p>
+    <hr size="1" noshade><table width="100%" cellpadding="4" cellspacing="0">${rows.join("")}</table><hr size="1" noshade>
+    <font face="Arial" size="1" color="#808080">Best viewed with Internet Explorer 5 at 800 x 600. Scripts, Java and plug-ins don't run here.</font>
+    </body></html>`;
+}
+
+function openBrowser(addr) {
+  const W = createWindow({ title: "Internet Explorer", icon: "ie", w: 820, h: 600 });
+  const st = { year: store.get("ieYear", 1998), cur: null, back: [], fwd: [], how: "go", spin: null };
+  W.body.innerHTML = `<div class="coolbar">
+      <div class="band menuband"><div class="menubar"></div><div class="throbber"><div></div></div></div>
+      <div class="band tb ietb"></div>
+      <div class="band"><div class="addr"><span>A<u>d</u>dress</span><div class="combo sunken"><span class="ai">${img("iepage", 16)}</span><input class="t ieurl" spellcheck="false" autocomplete="off"><button class="btn ddb" tabindex="-1">6</button></div><button class="btn iego">Go</button></div>
+        <div class="filt"><span><u>Y</u>ear</span><select class="field ieyr">${IE_YEARS.map((y) => `<option ${y === st.year ? "selected" : ""}>${y}</option>`).join("")}</select></div></div>
+    </div>
+    <div class="iebox"><iframe class="ieframe" sandbox="allow-same-origin allow-forms" title="Web page"></iframe></div>
+    <div class="statusbar"><div class="s1">Done</div><div class="s2" style="width:150px"></div><div class="s3" style="width:120px">${img("globe", 16)}<span>Internet</span></div><div class="grip-r">o</div></div>`;
+  const frame = $(".ieframe", W.body), url = $(".ieurl", W.body), tb = $(".ietb", W.body), s1 = $(".s1", W.body), s2 = $(".s2", W.body);
+  const tbtn = (key, label, fn, dd) => {
+    const b = el("div", "tbbtn ie" + (dd ? " hasdd" : ""), `<div class="ti" style="background-position:-${IETB[key] * 20}px 0"></div><span>${label}</span>${dd ? '<span class="dd">6</span>' : ""}`);
+    b.onmousedown = (e) => e.stopPropagation();
+    b.onclick = (e) => { if (!b.classList.contains("dis")) fn(e, b); };
+    tb.appendChild(b);
+    return b;
+  };
+  const menuAt = (b, items) => { const r = b.getBoundingClientRect(); openMenu(items, r.left, r.bottom); };
+  const spin = (on) => {
+    st.spin?.cancel(); st.spin = null;
+    if (on) st.spin = $(".throbber div", W.body).animate([{ backgroundPosition: "0 0" }, { backgroundPosition: "0 -880px" }], { duration: 900, easing: "steps(40)", iterations: Infinity });
+    bStop.classList.toggle("dis", !on);
+  };
+  const label = (p) => (p ? p.title || p.url : "Start Page");
+  // where the frame goes: a page {ts, url} (ts the year, or a capture's time), or null for the start page
+  const load = (p, how = "go") => {
+    if (how === "go" && st.cur !== undefined) { st.back.push(st.cur); st.fwd = []; }
+    st.how = how;
+    st.cur = p;
+    spin(true);
+    if (!p) { frame.removeAttribute("src"); frame.srcdoc = ieStartPage(st.year); s1.textContent = "Opening page Start Page..."; }
+    else { frame.removeAttribute("srcdoc"); frame.src = ieSrc(p.ts, p.url); url.value = ieAddr(p.url); s1.textContent = `Opening page ${ieAddr(p.url)}...`; }
+    sound("nav");
+    sync();
+  };
+  const go = (text) => {
+    text = (text || "").trim();
+    if (!text) return;
+    const typed = store.get("ieTyped", []).filter((x) => x !== text);
+    store.set("ieTyped", [text, ...typed].slice(0, 15));
+    load({ ts: String(st.year), url: text });
+  };
+  const back = () => { if (st.back.length) { st.fwd.push(st.cur); load(st.back.pop(), "hist"); } };
+  const fwd = () => { if (st.fwd.length) { st.back.push(st.cur); load(st.fwd.pop(), "hist"); } };
+  const jump = (list, i, other) => {   // Back's or Forward's list: straight to one of them, the ones passed to the other list
+    const idx = list.length - 1 - i, passed = list.splice(idx + 1), p = list.pop();
+    other.push(st.cur, ...passed.reverse());
+    load(p, "hist");
+  };
+  const histItems = (list, other) => list.slice().reverse().slice(0, 9).map((p, i) => ({ label: label(p), action: () => jump(list, i, other) }));
+  const refresh = () => { if (st.cur) { spin(true); frame.contentWindow?.location.reload(); } else load(null, "hist"); };
+  const stop = () => { try { frame.contentWindow?.stop(); } catch { /* gone */ } spin(false); s1.textContent = "Done"; };
+  const home = () => load(null);
+  const sync = () => { bBack.classList.toggle("dis", !st.back.length); bFwd.classList.toggle("dis", !st.fwd.length); };
+
+  const bBack = tbtn("back", "Back", (e, b) => (e.target.closest(".dd") ? menuAt(b, histItems(st.back, st.fwd)) : back()), true);
+  const bFwd = tbtn("forward", "Forward", (e, b) => (e.target.closest(".dd") ? menuAt(b, histItems(st.fwd, st.back)) : fwd()), true);
+  const bStop = tbtn("stop", "Stop", stop);
+  tbtn("refresh", "Refresh", refresh);
+  tbtn("home", "Home", home);
+  tb.appendChild(el("div", "tbsep2"));
+  tbtn("search", "Search", () => go("www.altavista.digital.com"));
+  tbtn("favorites", "Favorites", (e, b) => menuAt(b, favItems()), true);
+  tbtn("history", "History", (e, b) => menuAt(b, historyItems()), true);
+
+  // Favorites: the start page's sites, and the pages you add (kept with the desktop's other settings)
+  const favs = () => store.get("ieFavs", []);
+  const addFav = () => {
+    if (!st.cur) return msgBox("Add Favorite", "The start page is always on the Favorites menu.", "info");
+    const f = favs().filter((x) => x.url !== st.cur.url);
+    store.set("ieFavs", [...f, { t: label(st.cur), url: st.cur.url, ts: st.cur.ts }]);
+    s1.textContent = `${label(st.cur)} is on the Favorites menu now.`;
+  };
+  const favItems = () => [
+    { label: "&Add to Favorites...", action: addFav },
+    { label: "&Organize Favorites...", disabled: !favs().length, action: organizeFavs },
+    { sep: true },
+    ...IE_SITES.map(([h, sites]) => ({ label: h, icon: "folder", sub: () => sites.map(([t, u]) => ({ label: t, icon: "iepage", action: () => go(u) })) })),
+    ...(favs().length ? [{ sep: true }] : []),
+    ...favs().map((f) => ({ label: f.t, icon: "iepage", action: () => load({ ts: f.ts || String(st.year), url: f.url }) })),
+  ];
+  const organizeFavs = () => {
+    const D = dialog("Organize Favorites", `<div class="dlgbody">Pick a page and click Delete to take it off the Favorites menu.
+      <div class="listbox sunken iefavs" style="height:160px;margin-top:6px">${favs().map((f, i) => `<div data-i="${i}">${esc(f.t)}</div>`).join("")}</div></div>`,
+      [["Delete", () => { const s = $(".iefavs .sel", D.body); if (s) { const f = favs(); f.splice(+s.dataset.i, 1); store.set("ieFavs", f); } }], ["Close"]], { w: 360 });
+    $$(".iefavs div", D.body).forEach((d) => { d.onmousedown = () => { $$(".iefavs div", D.body).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); }; });
+  };
+  // History: the pages seen lately, in any window
+  const remember = (p) => {
+    const h = store.get("ieHistory", []).filter((x) => x.url !== p.url);
+    store.set("ieHistory", [{ t: label(p), url: p.url, ts: p.ts }, ...h].slice(0, 30));
+  };
+  const historyItems = () => {
+    const h = store.get("ieHistory", []);
+    return h.length ? [...h.slice(0, 20).map((p) => ({ label: p.t + `  (${ieDate(p.ts).replace(/^.* /, "")})`, icon: "iepage", action: () => load({ ts: p.ts, url: p.url }) })),
+      { sep: true }, { label: "&Clear History", action: () => store.set("ieHistory", []) }] : [{ label: "(Empty)", disabled: true }];
+  };
+
+  menuBar($(".menubar", W.body), {
+    File: () => [{ label: "&New Window", action: () => openBrowser() }, { label: "&Open...", action: () => { url.focus(); url.select(); } }, { sep: true },
+      { label: "&Close", action: () => W.close() }],
+    Edit: () => [{ label: "&Copy", action: () => { try { navigator.clipboard?.writeText(frame.contentWindow.getSelection().toString()); } catch { /* none */ } } },
+      { label: "Select &All", action: () => { try { const d = frame.contentDocument; d.getSelection().selectAllChildren(d.body); } catch { /* none */ } } }],
+    View: () => [{ label: "&Stop", disabled: !st.spin, action: stop }, { label: "&Refresh", action: refresh }, { sep: true },
+      { label: "&Year", sub: () => IE_YEARS.map((y) => ({ label: String(y), radio: y === st.year, action: () => setYear(y) })) }],
+    Go: () => [{ label: "&Back", disabled: !st.back.length, action: back }, { label: "&Forward", disabled: !st.fwd.length, action: fwd }, { sep: true },
+      { label: "&Home Page", action: home }, { label: "&Search the Web", action: () => go("www.altavista.digital.com") }],
+    Favorites: favItems,
+    Help: () => [{ label: "&About Internet Explorer", action: () => dialog("About Internet Explorer", `<div class="msg">${img("ie")}<div class="t"><b>Internet Explorer</b><br>for Windows 98 Game Launcher<br><br>
+      The web as it was, from the Wayback Machine at web.archive.org: the copy of a page nearest the year in the Year box.<br><br>
+      Pages show without their scripts, Java or plug-ins, and nothing is sent to the sites themselves.</div></div>`, [["OK", null, true]], { w: 380 }) }],
+  });
+
+  // a year: the start page in it, or the page you're on as it was then
+  const setYear = (y) => {
+    st.year = y; store.set("ieYear", y); $(".ieyr", W.body).value = String(y);
+    load(st.cur ? { ts: String(y), url: st.cur.url } : null, st.cur ? "go" : "hist");
+  };
+  $(".ieyr", W.body).onchange = (e) => setYear(+e.target.value);
+  $(".iego", W.body).onclick = () => go(url.value);
+  url.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(url.value); frame.focus(); } };
+  url.onfocus = () => setTimeout(() => url.select(), 0);
+  $(".ddb", W.body).onmousedown = (e) => { e.stopPropagation(); const r = $(".combo", W.body).getBoundingClientRect();
+    const t = store.get("ieTyped", []);
+    openMenu(t.length ? t.map((x) => ({ label: x, action: () => { url.value = x; go(x); } })) : [{ label: "(Empty)", disabled: true }], r.left, r.bottom); };
+
+  // A page (or one of its frames) came: read where it is, and hook its links and clicks
+  const hook = (doc) => {
+    if (!doc || doc.__w98) return;
+    doc.__w98 = true;
+    // Windows 98's scroll bars in the page too (the desktop's own, from style.css)
+    ieScrollCss ??= [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } })
+      .map((r) => r.cssText).filter((t) => t.startsWith("::-webkit-scrollbar")).join("\n");
+    const css = doc.createElement("style");
+    css.textContent = ieScrollCss;
+    (doc.head || doc.documentElement)?.appendChild(css);
+    doc.addEventListener("mousedown", () => { closeMenus(); W.activate(); }, true);
+    doc.addEventListener("keydown", keys, true);
+    doc.addEventListener("mouseover", (e) => {
+      const a = e.target.closest?.("a[href], area[href]");
+      const q = a && new URL(a.href, location.href).searchParams.get("url");
+      s1.textContent = q || (a && !a.href.startsWith(location.origin) ? a.href : st.spin ? s1.textContent : "Done");
+    });
+    doc.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a[href], area[href]");
+      if (!a) return;
+      const href = a.getAttribute("href") || "";
+      if (href.startsWith("#")) return;
+      const q = new URL(a.href, location.href);
+      if (q.origin !== location.origin || q.pathname !== "/api/web") { e.preventDefault(); return; }   // mailto: and the like: nowhere to go
+      const t = (a.getAttribute("target") || "").toLowerCase();
+      const named = t && !t.startsWith("_") && [...frame.contentDocument.querySelectorAll("frame, iframe")].some((f) => f.name.toLowerCase() === t);
+      if (doc === frame.contentDocument && !t || ["_top", "_parent", "_blank", "_new"].includes(t) || (t && !t.startsWith("_") && !named) || t === "_self" && doc === frame.contentDocument) {
+        e.preventDefault();
+        load({ ts: q.searchParams.get("ts"), url: q.searchParams.get("url") });
+      }
+    }, true);
+    // A form (a search box): its question asked of the archive at the form's own address. Forms that
+    // send their answers (POST) went to the site itself, and can't here.
+    doc.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = e.target, q = new URL(f.getAttribute("action") || location.href, location.href);
+      const cap = (doc.querySelector('meta[name="w98-capture"]')?.content || "").split(" ");
+      const orig = q.pathname === "/api/web" && q.searchParams.get("url") || cap[1];
+      if (!orig || (f.getAttribute("method") || "get").toLowerCase() !== "get") {
+        s1.textContent = "This form sent its answers to the site itself, which archived pages can't do.";
+        return;
+      }
+      const u = new URL(orig);
+      u.search = new URLSearchParams(new FormData(f, e.submitter)).toString();
+      load({ ts: q.searchParams.get("ts") || cap[0] || String(st.year), url: u.toString() });
+    }, true);
+    for (const f of doc.querySelectorAll("frame, iframe")) {
+      f.addEventListener("load", () => hook(f.contentDocument));
+      if (f.contentDocument?.readyState === "complete") hook(f.contentDocument);
+    }
+  };
+  frame.addEventListener("load", () => {
+    const doc = frame.contentDocument;
+    if (!doc || (!frame.srcdoc && !frame.src)) return;
+    spin(false);
+    const cap = doc.querySelector('meta[name="w98-capture"]')?.content || "";
+    const sp = cap.indexOf(" ");
+    if (st.cur && sp > 0) {
+      st.cur = { ts: cap.slice(0, sp), url: cap.slice(sp + 1), title: doc.title.trim(), err: !!doc.querySelector('meta[name="w98-error"]') };
+      url.value = st.cur.url;
+      s2.textContent = st.cur.err ? "" : "Archived " + ieDate(st.cur.ts);
+      if (!st.cur.err) remember(st.cur);
+    } else if (!st.cur) { url.value = ""; s2.textContent = ""; }
+    W.setTitle(`${st.cur ? st.cur.title || st.cur.url : "Start Page"} - Internet Explorer`);
+    s1.textContent = "Done";
+    hook(doc);
+    sync();
+  });
+  // F5, Esc, Alt+Left/Right and Alt+Home, in the window and in the page
+  const keys = (e) => {
+    if (e.key === "F5") { e.preventDefault(); refresh(); }
+    else if (e.key === "Escape" && st.spin) { e.preventDefault(); stop(); }
+    else if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); back(); }
+    else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); fwd(); }
+    else if (e.altKey && e.key === "Home") { e.preventDefault(); home(); }
+    else if (e.altKey && e.key.toLowerCase() === "d") { e.preventDefault(); url.focus(); url.select(); }
+  };
+  W.el.addEventListener("keydown", keys);
+  W.el.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.button === 3 ? back() : fwd(); } });
+  st.cur = undefined;   // the first page isn't Back's
+  if (addr) load({ ts: String(st.year), url: addr }); else load(null);
+  st.back = [];
+  sync();
+  return W;
+}
+
 // ------------------------------------------------------------------ taskbar
 function buildTaskbar() {
   $("#start").innerHTML = `<img src="${W98}bitmaps/explorer-143.png" alt=""><span>Start</span>`;
   $("#start").onmousedown = (e) => { e.stopPropagation(); toggleStart(); };
   const q = $("#quick");
-  const quick = [["showdesk", "Show Desktop", () => { for (const w of WINS) if (!w.dialog && !w.el.classList.contains("min")) w.minimize(); }],
+  const quick = [["ie", "Launch Internet Explorer Browser", () => openBrowser()], ["showdesk", "Show Desktop", () => { for (const w of WINS) if (!w.dialog && !w.el.classList.contains("min")) w.minimize(); }],
     ["folder", "My Games", () => openFolder(ROOT)], ["control", "Control Panel", () => openFolder(child(MYCOMP, { type: "control" }))]];
   for (const [icon, title, fn] of quick) {
     const b = el("div", "qbtn", img(icon, 16));
@@ -2953,6 +3216,8 @@ function demo() {
   }
   if (d === "addpc") { const W = addGameWizard({ dir: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application", kind: "pc" }); setTimeout(() => $(".next", W.body).click(), 100); }
   if (d === "addkind") addGameWizard({});
+  if (d === "browser") openBrowser();
+  if (d === "iefavs") { const W = openBrowser(); setTimeout(() => $$(".tbbtn.ie", W.body)[6].click(), 400); }
   if (d === "setup") showGamesSetup();
   if (d === "setupgames") showGamesSetup(1);
   if (d === "setupfolders") showGamesSetup(2);
@@ -3533,7 +3798,8 @@ function helpBooks() {
         <p><b>To add a game</b></p>
         ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "Click <b>Install</b>, and follow the steps.")}
         ${go("addremove", "Add/Remove Programs")}
-        <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to change or remove.</p>` },
+        <p>The first step asks what kind of game it is: an old game for Rust-DOS, or a Windows game for this PC. A folder with the CD images of several games adds each as its own game. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
+        <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to change or remove; or right-click one and click <b>Delete</b>.</p>` },
     ] },
     { book: "Removing Games", topics: [
       { id: "uninstall", t: "Uninstalling games", kw: ["uninstalling a game", "removing a game", "saves, keeping", "!save", "deleting a game"], html: `
@@ -3576,6 +3842,14 @@ function helpBooks() {
         <p>Start Over makes this desktop forget its collections and your games, and run Setup again. The games themselves stay where they are.</p>
         ${steps("Open Control Panel, and then double-click <b>Games Setup</b>.", "On the <b>Folders</b> tab, click <b>Start Over</b>.")}
         ${go("folders", "Games Setup's Folders tab")}` },
+    ] },
+    { book: "Browsing the Web", topics: [
+      { id: "web", t: "The web of 1998", kw: ["Internet Explorer", "web pages", "browsing", "Wayback Machine", "1998", "year, the web's", "old websites"], html: `
+        <p>Internet Explorer shows the web as it was: the Wayback Machine's copy of a page (web.archive.org), the one nearest the year in the <b>Year</b> box.</p>
+        <p><b>To open a page</b></p>
+        ${steps("Double-click <b>Internet Explorer</b> on the desktop, or click its button next to Start.", "Type an address in the <b>Address</b> bar, such as www.blizzard.com, and press ENTER. Or click a site on the start page, or on the <b>Favorites</b> menu.")}
+        <p>Picking another year shows the page you're on as it was then. Links stay in the year of the page you're on.</p>
+        <p>Pages show without their scripts, Java or plug-ins, and nothing goes to the sites themselves. Old pages can take a while to come, and some weren't kept at all: try another year.</p>` },
     ] },
     { book: "Troubleshooting", topics: [
       { id: "nostart", t: "A game doesn't start", kw: ["game doesn't start", "problems", "troubleshooting"], html: `

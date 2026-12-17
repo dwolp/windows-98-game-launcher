@@ -2547,6 +2547,14 @@ fn get(r: &Req) -> Resp {
                                           "kitOk": kit_ok(), "rustdosOk": rustdos().join("rust-dos.exe").is_file(), "applying": st().apply.lock().unwrap().0,
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
+        // Internet Explorer's 1998 mode: the Wayback Machine's copy of a page (web.rs). The page's frame is
+        // sandboxed; the header keeps an archived page from running anything even outside it.
+        "/api/web" => {
+            let p = crate::web::page(q.get("ts").map(String::as_str).unwrap_or("1998"), q.get("url").map(String::as_str).unwrap_or(""));
+            let mut r = Resp::bytes(&p.ctype, p.body.clone(), false);
+            r.headers.push(("Content-Security-Policy".into(), "sandbox allow-same-origin allow-forms; script-src 'none'; object-src 'none'; frame-ancestors 'self'".into()));
+            return r;
+        }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
         "/api/applystatus" => return Resp::json(200, apply_status()),
         "/api/info" => {

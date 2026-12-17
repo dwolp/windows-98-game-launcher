@@ -10,6 +10,7 @@
 mod core;
 mod pe;
 mod util;
+mod web;
 mod win;
 
 use std::path::PathBuf;

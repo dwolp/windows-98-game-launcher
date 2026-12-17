@@ -104,6 +104,8 @@ VIEWS = {
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),
     "addkind":    ("addkind", 1.0, True),
+    "browser":    ("browser", 1.5, True),
+    "iefavs":     ("iefavs", 1.5, True),
     "pipes":      ("pipes", 1.5, False),
     "flying":     ("flying", 1.5, False),
     "text3d":     ("text3d", 1.5, False),

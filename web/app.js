@@ -1031,6 +1031,17 @@ const GLYPH_RECTS = {
 const glyph = (k) => `<svg class="gl" width="16" height="14" viewBox="0 0 16 14" shape-rendering="crispEdges">${GLYPH_RECTS[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
+// Windows that open once (Control Panel's applets, a game's Properties): opening one again brings
+// the open one forward. raiseOne(key) at the top of a show function, before its window is made.
+let NEXT_ONE = null;
+function raiseOne(key) {
+  const o = [...WINS].find((w) => w.one === key);
+  if (o) { o.activate(); return true; }
+  NEXT_ONE = key;
+  queueMicrotask(() => { NEXT_ONE = null; }); // only the window made right after this
+  return false;
+}
+
 function createWindow({ title, icon, w = 640, h = 440, x, y, resizable = true, dialog = false, modal = false }) {
   const win = el("div", "window");
   const off = (cascade++ % 8) * 22;
@@ -1115,6 +1126,7 @@ function createWindow({ title, icon, w = 640, h = 440, x, y, resizable = true, d
   if (resizable) for (const h of $$(".rz", win)) h.onmousedown = (e) => { e.stopPropagation(); drag(e, h.dataset.e); };
   W.setTitle(title);
   $("#windows").appendChild(win);
+  if (NEXT_ONE) { W.one = NEXT_ONE; NEXT_ONE = null; }
   WINS.add(W);
   W.activate();
   return W;
@@ -1706,6 +1718,7 @@ function tabbed(W, names, pages) {
 }
 
 function showProps(g) {
+  if (raiseOne("props:" + g.id)) return;
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
   const rt = isExo(g) && KIT_OK, sv = g.c === "dos";
@@ -1736,6 +1749,7 @@ function showProps(g) {
   centre(W);
 }
 function showFolderProps(n) {
+  if (raiseOne("fprops:" + nodePath(n))) return;
   const list = folderItems(n);
   const W = dialog(`${nodeName(n)} Properties`, "", [["OK", null, true], ["Cancel"], ["&Apply", false]], { w: 360 });
   tabbed(W, ["General"], [(p) => {
@@ -1754,6 +1768,7 @@ function showAbout() {
 // Windows Update: what's installed of Rust-DOS and eXo's collections, and where their updates are
 // (the pages open in your web browser; only the two addresses core.rs knows)
 async function showUpdate() {
+  if (raiseOne("update")) return;
   let n = NOTICES;
   try { n = await api("/api/notices"); } catch {}
   const up = RUSTDOS_OK && n.latest && n.installed && newer(n.latest, n.installed);
@@ -1763,6 +1778,7 @@ async function showUpdate() {
       (up ? "A newer Rust-DOS is out. Download it from its releases page." : n.latest ? "You have the newest version." : "Rust-DOS tells which version is newest once it has run.");
   const exo = (n.exo || []).map((c) => `<div class="upr"><span>${esc(c.name)}</span>${c.version ? `<b>${esc(c.version)}</b>` : "<span>not recorded</span>"}</div>`).join("") ||
     "<div>No eXo collection is set up.</div>";
+  if (raiseOne("update")) return;
   const W = dialog("Windows Update", `<div class="dlgbody upd">
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">${img("update", 32)}<div>Windows Update tells you what's installed and where the updates are.</div></div>
     <fieldset><legend>Rust-DOS</legend><div class="${up ? "upnew" : ""}">${rd}</div>
@@ -1776,6 +1792,7 @@ async function showUpdate() {
   $(".wexo", W.body).addEventListener("click", () => web("exo"));
 }
 function showRun() {
+  if (raiseOne("run")) return;
   const W = dialog("Run", `<div class="dlgbody"><div style="display:flex;gap:14px">${img("run")}<div style="padding-top:2px">Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.</div></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:14px"><span><u>O</u>pen:</span><input class="field q" list="runlist" style="flex:1" spellcheck="false"></div>
     <datalist id="runlist">${GAMES.slice(0, 3000).map((g) => `<option value="${esc(g.t)}">`).join("")}</datalist></div>`,
@@ -1906,6 +1923,7 @@ function drawCrt() {
 const RESOLUTIONS = [["4:3", [[640, 480], [800, 600], [1024, 768], [1152, 864], [1280, 960], [1400, 1050], [1600, 1200], [2048, 1536]]],
   ["16:9", [[1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160]]]];
 function showDisplay() {
+  if (raiseOne("display")) return;
   const d = deskSettings();
   const resNow = store.get("res", null);
   let res = resNow;
@@ -2430,6 +2448,7 @@ function rustTab(g, W) {
 // How the desktop starts. The logo and sound are kept in the page's storage, full screen in settings.json.
 const startupSettings = () => ({ logo: true, sound: true, ...store.get("startup", {}) });
 function showMsconfig() {
+  if (raiseOne("msconfig")) return;
   const su = startupSettings();
   let full = START_FULL, aside = STEP_ASIDE, close = CLOSE_ON_EXIT;
   const W = dialog("System Configuration Utility", "", [["OK", () => apply(), true], ["Cancel"], ["&Apply", () => { apply(); return false; }]], { w: 420, icon: "msconfig" });
@@ -2506,6 +2525,7 @@ function openStartFolder(key) {
 
 // ------------------------------------------------------------------ Sounds (Control Panel)
 function showSounds() {
+  if (raiseOne("sounds")) return;
   const cur = Object.fromEntries(SOUND_EVENTS.map(([ev]) => [ev, soundFile(ev)]));
   let sel = SOUND_EVENTS[0][0];
   const SCHEMES = { "Windows Default": Object.fromEntries(SOUND_EVENTS.map(([ev, , f]) => [ev, f])), "No Sounds": Object.fromEntries(SOUND_EVENTS.map(([ev]) => [ev, ""])) };
@@ -3013,8 +3033,10 @@ function pickList(p, rows, onPick) {
 const btnHtml = (label, cls) => `<button class="btn ${cls}"><span>${label.replace(/&(.)/, "<u>$1</u>")}</span></button>`;
 
 async function showGamesSetup(tab = 0) {
+  if (raiseOne("gamesetup")) return;
   let info = await setupCall("/api/setupinfo");
   if (!info) return;
+  if (raiseOne("gamesetup")) return;
   const W = dialog("Games Setup", "", [["OK", null, true]], { w: 430, icon: "gamesetup" });
   let cur = null;
   const redraw = (newInfo) => { if (newInfo) info = newInfo; if (cur) { cur.p.innerHTML = ""; cur.fn(cur.p); } afterSetupChange(); };

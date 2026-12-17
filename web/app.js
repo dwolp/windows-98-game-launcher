@@ -1621,8 +1621,8 @@ function tabbed(W, names, pages) {
 function showProps(g) {
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
-  const rt = isExo(g) && KIT_OK;
-  tabbed(W, ["General", "Description", ...(rt ? ["Rust-DOS"] : [])], [
+  const rt = isExo(g) && KIT_OK, sv = g.c === "dos";
+  tabbed(W, ["General", "Description", ...(sv ? ["Saves"] : []), ...(rt ? ["Rust-DOS"] : [])], [
     (p) => {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(gameIcon(g))}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
@@ -1643,6 +1643,7 @@ function showProps(g) {
         if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}&s=512" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
       }).catch((e) => { $(".notes", p).textContent = e.message; });
     },
+    ...(sv ? [savesTab(g)] : []),
     ...(rt ? [rustTab(g, W)] : []),
   ]);
   centre(W);
@@ -2229,6 +2230,56 @@ async function toggleFullScreen() {
 
 // ------------------------------------------------------------------ Properties > Rust-DOS
 // Where the game plays, kept in the kit's games list (exo-kit\games.txt and friends).
+// Properties > Saves: what eXo keeps of an eXoDOS game (eXoDOS\!save\<game>.zip, the files changed since it was
+// installed), and Keep Saves Now / Restore / Delete, as eXo's own uninstall and install do them.
+function savesTab(g) {
+  return (p) => {
+    p.innerHTML = `<div style="display:flex;gap:12px;align-items:flex-start">${img("shell32-7", 32)}<div>eXo keeps an MS-DOS game's saves and settings, the files that changed since it was installed, in eXoDOS\\!save. Installing the game again offers them back.</div></div>
+      <div class="etched" style="margin:12px 0"></div>
+      <div class="kv"><div>Kept:</div><div class="svw">Looking...</div><div>Size:</div><div class="svs"></div><div>Location:</div><div class="svl" style="word-break:break-all"></div></div>
+      <div style="margin-top:10px">Files:</div><div class="listbox sunken svf" style="height:96px;background:#fff;margin-top:4px"></div>
+      <div class="setbtns">${btnHtml("&Keep Saves Now", "svk")}${btnHtml("&Restore", "svr")}${btnHtml("&Delete", "svd")}</div>`;
+    let info = null;
+    const when = (s) => new Date(s * 1000).toLocaleString(undefined, { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const draw = (i) => {
+      info = i;
+      if (!$(".svw", p)) return;      // the tab was left meanwhile
+      const k = i.kept;
+      $(".svw", p).textContent = !i.supported ? "eXo doesn't keep saves for this game." : k ? when(k.when) : "Nothing yet";
+      $(".svs", p).textContent = k ? `${fmtSize(k.bytes)}, ${k.files.length} file${k.files.length === 1 ? "" : "s"}` : "";
+      $(".svl", p).textContent = i.supported ? i.file : "";
+      $(".svf", p).innerHTML = k ? k.files.map((f) => `<div>${esc(f)}</div>`).join("") : `<div style="color:#808080">${i.supported && !i.installed ? "(The game isn't installed.)" : "(None)"}</div>`;
+      $(".svk", p).disabled = !i.supported || !i.installed;
+      $(".svr", p).disabled = !k || !i.installed;
+      $(".svd", p).disabled = !k;
+    };
+    const run = async (action) => {
+      document.body.classList.add("hourglass");
+      try {
+        const r = await api("/api/saves", { id: g.id, action });
+        if (r.info) draw(r.info);
+        return r;
+      } catch (e) { msgBox("Saves", esc(e.message).replace(/\n/g, "<br>"), "error"); return null; }
+      finally { document.body.classList.remove("hourglass"); }
+    };
+    $(".svk", p).onclick = async () => {
+      if (info?.kept && !(await ask("Keep Saves Now", `This replaces the saves of ${esc(g.t)} kept on ${esc(when(info.kept.when))}.<br><br>Keep the saves now?`))) return;
+      const r = await run("keep");
+      if (r && r.kept === false) msgBox("Saves", `No file has changed since ${esc(g.t)} was installed, so there was nothing new to keep.${info?.kept ? " The saves kept before are still there." : ""}`);
+      else if (r?.kept) sound("default");
+    };
+    $(".svr", p).onclick = async () => {
+      if (!(await ask("Restore Saves", `The kept files of ${esc(g.t)} (${esc(when(info.kept.when))}) replace the ones in its folder now.<br><br>Restore them?`))) return;
+      if (await run("restore")) sound("default");
+    };
+    $(".svd", p).onclick = async () => {
+      if (!(await ask("Delete Saves", `Move the kept saves of ${esc(g.t)} to the Recycle Bin?`))) return;
+      if (await run("delete")) sound("recycle");
+    };
+    $$(".setbtns .btn", p).forEach((b) => { b.disabled = true; });
+    api("/api/saves?id=" + encodeURIComponent(g.id)).then(draw).catch((e) => { $(".svw", p).textContent = e.message; });
+  };
+}
 function rustTab(g, W) {
   return (p) => {
     p.innerHTML = "Loading...";
@@ -2705,6 +2756,7 @@ function demo() {
   if (d === "welcome") showWelcome();
   if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
+  if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
   if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
   if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
   if (d === "bigfolder" || d === "bigthumbs" || d === "bigdetails" || d === "biglist") {
@@ -3317,6 +3369,14 @@ function helpBooks() {
         <p><b>To uninstall several games in Add/Remove Programs</b></p>
         ${steps("Hold down CTRL and click each game, or click one and SHIFT+click another to pick all in between.", "Click <b>Add/Remove</b>, and then click <b>Yes</b>.")}
         ${go("addremove", "Add/Remove Programs")}` },
+      { id: "saves", t: "Keeping your saves", kw: ["saves", "saved games", "keeping saves", "restoring saves", "!save"], html: `
+        <p>For MS-DOS games, eXo can keep your saves and settings: the files that changed since the game was installed. They go in eXoDOS\\!save, and installing the game again offers them back.</p>
+        <p><b>To keep, restore or delete a game's saves</b></p>
+        ${steps("Right-click the game, and then click <b>Properties</b>.", "Click the <b>Saves</b> tab. It shows when the saves were kept and which files they are.", "Click <b>Keep Saves Now</b>, <b>Restore</b> or <b>Delete</b>.")}
+        <p class="hnote"><b>Notes</b></p><ul><li><b>Restore</b> puts the kept files back over the ones in the game's folder.</li>
+        <li><b>Delete</b> moves the kept saves to the Recycle Bin.</li>
+        <li>If nothing changed since the game was installed, nothing is kept, and saves kept before stay as they were.</li></ul>
+        <p>Related topics: <a data-t="uninstall">Uninstalling games</a></p>` },
       { id: "space", t: "Seeing how much space games use", kw: ["disk space", "space, freeing", "size of a game", "free space"], html: `
         <p>Add/Remove Programs shows how much space each installed game takes, all of them together, and what is free on the drive.</p>
         ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "To see the biggest games first, click <b>Size</b> in the <b>Sort by</b> box.")}

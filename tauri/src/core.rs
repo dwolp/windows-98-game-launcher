@@ -653,34 +653,135 @@ fn dir_size(dir: &Path) -> u64 {
     n
 }
 
+/// An eXoDOS game's saves, eXo's way: its zip in eXo\eXoDOS, and eXoDOS\!save\<game>.zip, the files that
+/// changed since it was unzipped. None: not an eXoDOS game, or eXo's game zip isn't there.
+fn save_paths(g: &Game) -> Option<(PathBuf, PathBuf)> {
+    if g.c != "dos" || is_ours(g) {
+        return None;
+    }
+    let coll = install_dir(g)?.parent()?.to_path_buf();
+    if !name_of(&coll).eq_ignore_ascii_case("eXoDOS") {
+        return None;
+    }
+    let game_name = stem_of(Path::new(&g.app));
+    let zip = coll.join(format!("{game_name}.zip"));
+    zip.is_file().then(|| (zip, coll.join("!save").join(format!("{game_name}.zip"))))
+}
+
+/// One of eXo's tools in eXo\util (zip2, unzip), from a collection's folder (eXo\eXoDOS)
+fn exo_util(coll: &Path, exe: &str) -> Result<PathBuf, String> {
+    let p = coll.parent().map(|e| e.join("util").join(exe)).unwrap_or_default();
+    if p.is_file() {
+        Ok(p)
+    } else {
+        Err(format!("eXo's {exe} isn't in {}.", pstr(p.parent().unwrap_or(Path::new("")))))
+    }
+}
+
+/// Keep the saves now, as eXo's uninstall does: zip2 --dif <game zip> -r .\<folder> --out !save\<game zip>.
+/// false: no file changed since the game was unzipped, so there was nothing to keep (a zip kept before stays).
+fn keep_saves(g: &Game) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    let (dir, _) = uninstall_info(g)?;
+    let (zip, out) = save_paths(g).ok_or_else(|| format!("eXo doesn't keep saves for {}.", g.t))?;
+    let coll = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    let zip2 = exo_util(&coll, "zip2.exe").map_err(|e| format!("{e} The saves couldn't be kept."))?;
+    let _ = std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")));
+    // zip2 replaces what was kept before, even with an empty zip when nothing changed: keep a copy until it's done
+    let prev = out.with_extension("zip.before");
+    let had = out.is_file() && std::fs::copy(&out, &prev).is_ok();
+    let put_back = || {
+        if had {
+            let _ = std::fs::rename(&prev, &out);
+        } else if out.is_file() {
+            let _ = std::fs::remove_file(&out); // the empty zip zip2 just made
+        }
+    };
+    let r = std::process::Command::new(&zip2)
+        .arg("--dif")
+        .arg(&zip)
+        .arg("-r")
+        .arg(format!(".\\{}", name_of(&dir)))
+        .arg("--out")
+        .arg(&out)
+        .current_dir(&coll)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| {
+            put_back();
+            format!("Couldn't run eXo's zip2: {e}.")
+        })?;
+    // zip's 12 = "nothing to do"; a zip without files is nothing too
+    match r.status.code() {
+        // (without eXo's unzip to look inside, zip2's word is taken)
+        Some(0) if zip_files(&out).is_none_or(|f| !f.is_empty()) => {
+            if had {
+                let _ = std::fs::remove_file(&prev);
+            }
+            Ok(true)
+        }
+        Some(0) | Some(12) => {
+            put_back();
+            Ok(false)
+        }
+        _ => {
+            put_back();
+            Err(format!("Keeping the saves failed:\n{}", tail(&String::from_utf8_lossy(&r.stdout), 600)))
+        }
+    }
+}
+
+/// The files in a kept-saves zip (eXo's unzip -Z1), without the folders; None: unzip isn't there
+fn zip_files(zip: &Path) -> Option<Vec<String>> {
+    use std::os::windows::process::CommandExt;
+    let coll = zip.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+    exo_util(&coll, "unzip.exe")
+        .ok()
+        .and_then(|u| std::process::Command::new(u).arg("-Z1").arg(zip).creation_flags(0x0800_0000).output().ok())
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty() && !l.ends_with('/')).map(String::from).collect())
+}
+
+/// What's kept: when, how big, and the files in it (eXo's unzip -Z1 lists them)
+fn saves_info(g: &Game) -> Value {
+    let Some((_, out)) = save_paths(g) else { return json!({"supported": false}) };
+    let mut v = json!({"supported": true, "installed": uninstall_info(g).is_ok(), "file": pstr(&out), "kept": null});
+    if let Ok(m) = std::fs::metadata(&out) {
+        let files = zip_files(&out).unwrap_or_default();
+        let when = m.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        v["kept"] = json!({"bytes": m.len(), "when": when, "files": files});
+    }
+    v
+}
+
+/// Put the kept saves back into the installed game, as eXo's install does: unzip -o !save\<game>.zip -d eXoDOS
+fn restore_saves(g: &Game) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    uninstall_info(g)?;
+    let (_, out) = save_paths(g).ok_or_else(|| format!("eXo doesn't keep saves for {}.", g.t))?;
+    if !out.is_file() {
+        return Err(format!("No saves are kept for {}.", g.t));
+    }
+    let coll = out.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+    let unzip = exo_util(&coll, "unzip.exe")?;
+    let r = std::process::Command::new(unzip)
+        .arg("-o")
+        .arg(&out)
+        .arg("-d")
+        .arg(&coll)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| format!("Couldn't run eXo's unzip: {e}."))?;
+    if !r.status.success() {
+        return Err(format!("Restoring the saves failed:\n{}", tail(&String::from_utf8_lossy(&r.stdout), 600)));
+    }
+    Ok(())
+}
+
 fn uninstall(g: &Game, backup: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let (dir, save) = uninstall_info(g)?;
-    let coll = dir.parent().map(Path::to_path_buf).unwrap_or_default();
-    if backup {
-        if let Some((zip, out)) = &save {
-            // as eXo's install.bat: from eXo\eXoDOS, zip2 --dif <game zip> -r .\<folder> --out !save\<game zip>
-            let zip2 = coll.parent().map(|e| e.join("util").join("zip2.exe")).unwrap_or_default();
-            if !zip2.is_file() {
-                return Err(format!("eXo's zip2.exe isn't in {}, so the saves couldn't be kept. Nothing was removed.", pstr(zip2.parent().unwrap_or(Path::new("")))));
-            }
-            let _ = std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")));
-            let r = std::process::Command::new(&zip2)
-                .arg("--dif")
-                .arg(zip)
-                .arg("-r")
-                .arg(format!(".\\{}", name_of(&dir)))
-                .arg("--out")
-                .arg(out)
-                .current_dir(&coll)
-                .creation_flags(0x0800_0000)
-                .output()
-                .map_err(|e| format!("Couldn't run eXo's zip2: {e}. Nothing was removed."))?;
-            // zip's 12 = "nothing to do": no file changed since the zip, so nothing to keep
-            if !r.status.success() && r.status.code() != Some(12) {
-                return Err(format!("Keeping the saves failed, so nothing was removed:\n{}", tail(&String::from_utf8_lossy(&r.stdout), 600)));
-            }
-        }
+    if backup && save.is_some() {
+        keep_saves(g).map_err(|e| format!("{e} Nothing was removed."))?;
     }
     // rd /q /s, as eXo does
     let _ = std::process::Command::new("cmd")
@@ -2205,6 +2306,11 @@ fn get(r: &Req) -> Resp {
                 Err(e) => Resp::err(400, e),
             };
         }
+        "/api/saves" => {
+            let gl = games();
+            let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
+            return Resp::json(200, saves_info(g));
+        }
         "/api/size" => {
             // how much an installed eXo game takes, and what's free on its drive (Add/Remove Programs, Properties)
             let gl = games();
@@ -2401,6 +2507,26 @@ fn post(r: &Req) -> Resp {
             let backup = data.get("backup").and_then(Value::as_bool).unwrap_or(false);
             match uninstall(g, backup) {
                 Ok(()) => Resp::json(200, json!({"ok": true})),
+                Err(e) => Resp::err(500, e),
+            }
+        }
+        "/api/saves" => {
+            let Some(g) = gl.get(&id) else { return Resp::err(404, "unknown game") };
+            let r = match data.get("action").and_then(Value::as_str).unwrap_or("") {
+                "keep" => keep_saves(g).map(|kept| json!({"kept": kept})),
+                "restore" => restore_saves(g).map(|_| json!({"ok": true})),
+                // to the Recycle Bin, so a mistake can be undone
+                "delete" => match save_paths(g) {
+                    Some((_, out)) if out.is_file() => win::recycle(&out).map(|_| json!({"ok": true})),
+                    _ => Err(format!("No saves are kept for {}.", g.t)),
+                },
+                _ => Err("unknown action".into()),
+            };
+            match r {
+                Ok(mut v) => {
+                    v["info"] = saves_info(g);
+                    Resp::json(200, v)
+                }
                 Err(e) => Resp::err(500, e),
             }
         }

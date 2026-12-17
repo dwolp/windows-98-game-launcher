@@ -294,6 +294,7 @@ function nodeName(n) {
     case "extras": return n.sub ? n.sub.split("/").pop() : "Extras";
     case "by": return BY[n.by];
     case "group": return n.v;
+    case "all": return "All Games";
   }
 }
 function nodeIcon(n, small) {
@@ -322,6 +323,7 @@ function folderItems(n) {
   switch (n.type) {
     case "root":
       return [...allColls().map((c) => ({ kind: "folder", node: child(ROOT, { type: "coll", c }) })),
+        { kind: "folder", node: child(ROOT, { type: "all" }) },
         { kind: "folder", node: child(ROOT, { type: "favorites" }) },
         { kind: "folder", node: child(ROOT, { type: "played" }) },
         { kind: "folder", node: child(ROOT, { type: "recent" }) },
@@ -347,6 +349,7 @@ function folderItems(n) {
     case "game": return gameFolderItems(n.g);
     case "extras": return extrasItems(n);
     case "by": return byGroups(n.by).map(([v]) => ({ kind: "folder", node: child(n, { type: "group", by: n.by, v }) }));
+    case "all": return GAMES.map((g) => ({ kind: "game", g }));   // every collection's games in one folder
     case "group": return GAMES.filter((g) => byValues(g, n.by).includes(n.v)).map((g) => ({ kind: "game", g }));
   }
 }
@@ -1242,7 +1245,7 @@ function openFolder(node, { explore = false } = {}) {
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}`;
       if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
     } else if (!it) {
-      if (n.type === "coll" || n.type === "group") h += `${folderItems(n).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
+      if (n.type === "coll" || n.type === "group" || n.type === "all") h += `${folderItems(n).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
       if (n.type === "by") h += `The games of every collection, in a folder for each ${{ g: "genre", y: "year", d: "developer", p: "publisher" }[n.by]}.<br><br>`;
       h += "Select an item to view its description.";
     } else if (it.kind === "file") {
@@ -1433,7 +1436,7 @@ function openFolder(node, { explore = false } = {}) {
     $(".s3", W.body).innerHTML = `${img("computer", 16)}My Computer`;
     list = renderItems(content, items, st.view, {
       columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]]
-        : st.node.type === "group" ? [["t", "Name", 280], ["in", "In Folder", 150], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["g", "Genre", 150]]
+        : st.node.type === "group" || st.node.type === "all" ? [["t", "Name", 280], ["in", "In Folder", 150], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["g", "Genre", 150]]
         : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
         : undefined,
       onOpen: (it) => openItem(it),
@@ -2793,9 +2796,10 @@ function demo() {
   if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
   if (d === "bygenre") openFolder(child(ROOT, { type: "by", by: "g" }));
   if (d === "bygroup") { store.set("view", "details"); openFolder(child(child(ROOT, { type: "by", by: "y" }), { type: "group", by: "y", v: "1996" })).toggleMax(); store.set("view", "large"); }
-  if (d === "filter") {
+  if (d === "filter" || d === "allgames") {
     showAll = true; applyFilter(); store.set("view", "details");
-    const W = openFolder(child(ROOT, { type: "coll", c: "dos" }));
+    const W = openFolder(d === "filter" ? child(ROOT, { type: "coll", c: "dos" }) : child(ROOT, { type: "all" }));
+    if (d === "allgames") W.toggleMax();
     store.set("view", "large");
     const q = $(".fq", W.body); q.focus(); q.value = "doom"; q.dispatchEvent(new Event("input"));
   }
@@ -3374,7 +3378,7 @@ function helpBooks() {
     { book: "Playing Games", topics: [
       { id: "find", t: "Finding a game", kw: ["finding a game", "My Games", "Start menu", "Favorites", "Recently Played", "Most Played", "searching", "Filter box", "filtering a folder"], html: `
         <p>There are several ways to get to a game:</p>
-        <ul><li>Double-click <b>My Games</b> on the desktop. Each collection has its own folder.</li>
+        <ul><li>Double-click <b>My Games</b> on the desktop. Each collection has its own folder, and <b>All Games</b> has the games of every collection.</li>
         <li>On the <b>Start</b> menu, point to <b>Programs</b>, and then to a collection.</li>
         <li>In a folder, type part of a name in the <b>Filter</b> box right of the Address bar (or press CTRL+F). Only the games with those words in their names are shown. Press ESC to show them all again.</li>
         <li>On the <b>Start</b> menu, point to <b>Find</b>, and then click <b>Files or Folders</b> to find a game by name.</li>

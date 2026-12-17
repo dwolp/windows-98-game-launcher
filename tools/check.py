@@ -98,6 +98,7 @@ VIEWS = {
     "saves": ("saves", 1.5, True),
     "update": ("update", 1.5, True),
     "filter": ("filter", 1.5, True),
+    "allgames": ("allgames", 1.8, True),
     "startover":  ("startover", 1.5, True),
     "effects":    ("effects", 0.8, True),
     "addpc":      ("addpc", 1.8, True),

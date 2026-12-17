@@ -6,8 +6,8 @@ Claude, 2026-12-15. The disk image is only read (7-Zip), never changed.
   py -I extract_win98.py --prune
 
 Without a folder it unpacks the image with 7-Zip into a temporary folder.
-Only the icons the desktop's code names are kept (--all keeps every one, to
-pick a new one; --prune only removes the unused ones from web\\win98\\icons).
+Only the icons and bitmaps the desktop's code names are kept (--all keeps every
+one, to pick a new one; --prune only removes the unused ones from web\\win98).
 Writes: icons as .ico (from SHELL32.DLL, EXPLORER.EXE, PIFMGR.DLL ...),
 bitmaps as .bmp (the Start button and menu banner in EXPLORER.EXE),
 sounds, wallpapers, the shutdown screens, and MS Sans Serif as a web font.
@@ -217,6 +217,26 @@ def prune_icons(dest=None):
     for f in sorted(dest.glob("*.ico")):
         key = re.sub(r"-(16|32)$", "", f.stem)
         if key.lower() in words:
+            kept += 1
+        else:
+            f.unlink()          # extracted by this script; run it again without --prune to get them back
+            gone += 1
+    return kept, gone
+
+
+def prune_bitmaps(dest=None):
+    """Keep only the bitmaps the desktop names, by file name ("explorer-143.png"). The .bmp files are
+    what the .png ones are made from; the page uses only the .png ones."""
+    dest = dest or OUT / "bitmaps"
+    root = HERE.parent
+    src = "".join(p.read_text(encoding="utf-8", errors="replace")
+                  for p in [*(root / "web").glob("*.js"), *(root / "web").glob("*.css"), *(root / "web").glob("*.html"),
+                            *(root / "tauri" / "src").glob("*.rs")])
+    kept = gone = 0
+    for f in sorted(dest.iterdir()):
+        if not f.is_file():
+            continue
+        if f.name in src:
             kept += 1
         else:
             f.unlink()          # extracted by this script; run it again without --prune to get them back
@@ -446,6 +466,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--prune" in sys.argv:
         print("icons kept: %d, removed: %d" % prune_icons())
+        print("bitmaps kept: %d, removed: %d" % prune_bitmaps())
         return
     if args:
         src = Path(args[0])
@@ -487,6 +508,7 @@ def main():
         print("DOSBox icon:", write_icons(resources(DOSBOX_EXE), "dosbox", OUT / "icons"))
     if "--all" not in sys.argv:
         print("icons kept: %d, removed: %d (the ones the desktop doesn't name; --all keeps them)" % prune_icons())
+        print("bitmaps kept: %d, removed: %d" % prune_bitmaps())
     if "MARLETT.TTF" in files:
         shutil.copy2(files["MARLETT.TTF"], OUT / "marlett.ttf")
     for name, out in (("LOGOW.SYS", "shutting-down.bmp"), ("LOGOS.SYS", "safe-to-turn-off.bmp")):

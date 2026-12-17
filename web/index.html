@@ -20,11 +20,13 @@
   <div id="tray"><span id="clock"></span></div>
 </div>
 <script>
-// A screen resolution picked in Display > Settings: the desktop goes in a frame of that size (host.js)
+// The desktop in a frame (host.js): in the app, under its Windows 98 title bar; with a screen resolution
+// picked in Display > Settings, at that size
 (function () {
   let res = null;
   try { res = JSON.parse(localStorage.getItem("res")); } catch (e) {}
-  if (res && res.w > 0 && res.h > 0 && window === top && !/demo=/.test(location.hash)) {
+  if (!(res && res.w > 0 && res.h > 0)) res = null;
+  if ((res || window.NATIVE98) && window === top && !/demo=/.test(location.hash)) {
     window.HOST98 = res;
     document.write('<script src="host.js"><\/script>');
   } else {

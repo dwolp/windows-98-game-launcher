@@ -39,6 +39,14 @@ fn save_place(p: &Place) {
     let _ = core::write_settings(vec![("window", serde_json::json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "max": p.max}))]);
 }
 
+/// The page's title bar draws Restore or Maximize, and hides in full screen
+fn tell_state(w: &tauri::WebviewWindow) {
+    let max = w.is_maximized().unwrap_or(false);
+    let full = w.is_fullscreen().unwrap_or(false) || core::st().full.load(std::sync::atomic::Ordering::Relaxed);
+    core::st().max.store(max, std::sync::atomic::Ordering::Relaxed);
+    let _ = w.eval(format!("window.onWinState && window.onWinState({{max: {max}, full: {full}}})"));
+}
+
 /// Is the middle of the title bar on one of the screens? (A screen may have been unplugged since.)
 fn on_a_screen(app: &tauri::App, p: &Place) -> bool {
     let (cx, cy) = (p.x + p.w as i32 / 2, p.y + 10);
@@ -176,6 +184,7 @@ fn main() {
             let url: tauri::Url = "http://w98.localhost/".parse().unwrap();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Windows 98 SE")
+                .decorations(false) // the page draws Windows 98's title bar and border (host.js)
                 .inner_size(w, h)
                 .center()
                 .visible(false) // shown once it has its place
@@ -206,6 +215,7 @@ fn main() {
             win.on_window_event(move |e| {
                 if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } = e {
                     fit_zoom(&w2);
+                    tell_state(&w2);
                 }
                 // keep the normal window's place: not while it's full screen or minimized
                 if let tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) = e {
@@ -240,6 +250,19 @@ fn main() {
                     if let Some(w) = handle.get_webview_window("main") {
                         let _ = w.set_fullscreen(on);
                         let _ = w.set_focus();
+                        tell_state(&w);
+                    }
+                }
+                core::Ui::Window(action) => {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = match action.as_str() {
+                            "min" => w.minimize(),
+                            "max" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
+                            "max" => w.maximize(),
+                            "close" => w.close(),
+                            "drag" => w.start_dragging(),
+                            _ => Ok(()),
+                        };
                     }
                 }
                 core::Ui::Exit => handle.exit(0),

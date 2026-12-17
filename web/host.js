@@ -1,29 +1,83 @@
-// Display > Settings > Screen resolution: the desktop at a fixed size (such as 800 by 600), in a
-// frame scaled to fit the window or screen, with black bars where the shapes differ. index.html
-// loads this instead of app.js when a resolution is picked; the desktop itself is /?framed=1.
+// The desktop (/?framed=1) in a frame, which index.html uses in two cases:
+//  - in the app (NATIVE98): under a Windows 98 title bar that stands in for Windows' own (main.rs builds the
+//    window without one): Minimize, Maximize/Restore, Close, drag it, double-click it; with Windows 98's
+//    window border while it isn't maximized; nothing of it in full screen.
+//  - with a resolution picked in Display > Settings (such as 800 by 600): the frame is that size, scaled to
+//    fit, with black bars where the shapes differ.
 "use strict";
 (function () {
-  const res = window.HOST98;
+  const res = window.HOST98;             // null: the frame fills the space
+  const app = !!window.NATIVE98;
   document.title = "Windows 98 SE";
   document.body.innerHTML = "";
   Object.assign(document.documentElement.style, { background: "#000", height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, { background: "#000", margin: "0", height: "100%", overflow: "hidden" });
+
+  // the window: border, title bar, and the space for the desktop
+  const shell = document.createElement("div");
+  shell.className = "appwin active" + (app ? " app" : "");
+  const GL = {
+    min: [[4, 9, 6, 2]],
+    max: [[3, 2, 9, 2], [3, 4, 1, 7], [11, 4, 1, 7], [3, 10, 9, 1]],
+    restore: [[5, 1, 6, 2], [5, 3, 1, 1], [10, 3, 1, 4], [9, 6, 1, 1], [2, 4, 6, 2], [2, 6, 1, 4], [7, 6, 1, 4], [2, 9, 6, 1]],
+    close: [[4, 3, 2, 1], [10, 3, 2, 1], [5, 4, 2, 1], [9, 4, 2, 1], [6, 5, 4, 1], [7, 6, 2, 1], [6, 7, 4, 1], [5, 8, 2, 1], [9, 8, 2, 1], [4, 9, 2, 1], [10, 9, 2, 1]],
+  };
+  const glyph = (k) => `<svg class="gl" width="16" height="14" viewBox="0 0 16 14" shape-rendering="crispEdges">${GL[k].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`).join("")}</svg>`;
+  shell.innerHTML = (app ? `<div class="titlebar"><img src="win98/icons/user-105-16.ico" width="16" height="16" alt="" draggable="false"><span class="tt">Windows 98 SE</span>
+      <button class="btn cbtn mn" tabindex="-1" title="Minimize">${glyph("min")}</button><button class="btn cbtn mx" tabindex="-1" title="Maximize">${glyph("max")}</button>
+      <button class="btn cbtn close" tabindex="-1" title="Close">${glyph("close")}</button></div>` : "") + `<div class="apparea"></div>`;
+  document.body.appendChild(shell);
+  const area = shell.querySelector(".apparea");
+
   const f = document.createElement("iframe");
   const resumed = /resumed=1/.test(location.search) ? "&resumed=1" : "";
   f.src = "/?framed=1" + resumed + location.hash;
-  Object.assign(f.style, { position: "absolute", border: "0", width: res.w + "px", height: res.h + "px", transformOrigin: "0 0", background: "#000" });
-  document.body.appendChild(f);
+  Object.assign(f.style, { position: "absolute", border: "0", background: "#000", left: "0", top: "0" });
+  area.appendChild(f);
   const fit = () => {
-    const k = Math.min(innerWidth / res.w, innerHeight / res.h);
-    f.style.left = Math.round((innerWidth - res.w * k) / 2) + "px";
-    f.style.top = Math.round((innerHeight - res.h * k) / 2) + "px";
-    f.style.transform = `scale(${k})`;
+    if (!res) { Object.assign(f.style, { width: "100%", height: "100%", transform: "" }); return; }
+    const W = area.clientWidth, H = area.clientHeight;
+    const k = Math.min(W / res.w, H / res.h);
+    Object.assign(f.style, { width: res.w + "px", height: res.h + "px", transformOrigin: "0 0", transform: `scale(${k})`,
+      left: Math.round((W - res.w * k) / 2) + "px", top: Math.round((H - res.h * k) / 2) + "px" });
   };
+  new ResizeObserver(fit).observe(area);
   fit();
-  addEventListener("resize", fit);
+
+  if (app) {
+    // what the buttons and the bar ask of the window (main.rs does it)
+    const win = (action) => fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json", "X-Token": window.TOKEN },
+      body: JSON.stringify({ action }) }).catch(() => {});
+    const bar = shell.querySelector(".titlebar");
+    const mx = shell.querySelector(".mx");
+    // maximized: Restore, and no border; full screen: no bar or border at all
+    window.onWinState = (s) => {
+      shell.classList.toggle("max", !!s.max);
+      shell.classList.toggle("full", !!s.full);
+      mx.innerHTML = glyph(s.max ? "restore" : "max");
+      mx.title = s.max ? "Restore" : "Maximize";
+    };
+    fetch("/api/winstate").then((r) => r.json()).then(window.onWinState).catch(() => {});
+    for (const b of shell.querySelectorAll(".cbtn")) b.onmousedown = (e) => e.stopPropagation();
+    shell.querySelector(".mn").onclick = () => win("min");
+    mx.onclick = () => win("max");
+    shell.querySelector(".close").onclick = () => win("close");
+    // a press on the bar moves the window (Windows does it, snapping included); a double-click maximizes or restores
+    bar.onmousedown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      win(e.detail === 2 ? "max" : "drag");
+    };
+    // the bar is blue while the app (or the desktop in it) has the keyboard, grey when another program has
+    const active = () => setTimeout(() => shell.classList.toggle("active", document.hasFocus()), 0);
+    addEventListener("focus", active);
+    addEventListener("blur", active);
+    setInterval(active, 1000);
+  }
+
   // the keyboard goes to the desktop
   f.onload = () => f.focus();
-  addEventListener("mousedown", () => f.focus());
+  area.addEventListener("mousedown", () => f.focus());
   addEventListener("focus", () => f.focus());
   // what the app tells the page (main.rs evaluates these in the top page) goes on to the desktop
   const to = (name) => (...a) => { try { f.contentWindow[name]?.(...a); } catch {} };

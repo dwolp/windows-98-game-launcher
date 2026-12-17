@@ -105,6 +105,14 @@ body:not(.booted) #taskbar { display: none; }
 .titlebar { height: 18px; display: flex; align-items: center; gap: 3px; padding: 0 2px; flex: none;
   background: linear-gradient(90deg, #808080, #c0c0c0); color: #c0c0c0; font-weight: bold; }
 .window.active .titlebar { background: linear-gradient(90deg, #000080, #1084d0); color: #fff; }
+/* the app's own window around the desktop (host.js): Windows 98's border and title bar; none of it maximized or full screen */
+.appwin { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; }
+.appwin.app { padding: 3px; background: #c0c0c0; box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff; }
+.appwin.app.max, .appwin.app.full { padding: 0; box-shadow: none; }
+.appwin.active .titlebar { background: linear-gradient(90deg, #000080, #1084d0); color: #fff; }
+.appwin.full .titlebar { display: none; }
+.appwin.app:not(.full) .apparea { margin-top: 1px; }
+.apparea { flex: 1; position: relative; overflow: hidden; background: #000; }
 .titlebar img { flex: none; }
 .titlebar .tt { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cbtn { width: 16px; height: 14px; min-width: 0; padding: 0; flex: none; display: block; }

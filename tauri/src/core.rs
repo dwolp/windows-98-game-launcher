@@ -22,6 +22,8 @@ pub enum Ui {
     GamesChanged,
     /// "Play in Rust-DOS" didn't start the game: the page says why
     PlayFailed(String),
+    /// the page's Windows 98 title bar: "min", "max" (or back), "close", "drag"
+    Window(String),
 }
 
 pub struct Paths {
@@ -106,6 +108,8 @@ pub struct St {
     plays: Mutex<()>,
     pub hwnd: AtomicIsize,
     pub full: AtomicBool,
+    /// the app's window is maximized (the title bar draws Restore, and no border)
+    pub max: AtomicBool,
     pub ui: OnceLock<Box<dyn Fn(Ui) + Send + Sync>>,
 }
 
@@ -190,6 +194,7 @@ pub fn init(home: PathBuf, readonly: bool) {
         plays: Mutex::new(()),
         hwnd: AtomicIsize::new(0),
         full: AtomicBool::new(false),
+        max: AtomicBool::new(false),
         ui: OnceLock::new(),
         home,
     };
@@ -2311,6 +2316,9 @@ fn get(r: &Req) -> Resp {
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
             return Resp::json(200, saves_info(g));
         }
+        "/api/winstate" => {
+            return Resp::json(200, json!({"full": st().full.load(Ordering::Relaxed), "max": st().max.load(Ordering::Relaxed)}));
+        }
         "/api/size" => {
             // how much an installed eXo game takes, and what's free on its drive (Add/Remove Programs, Properties)
             let gl = games();
@@ -2567,6 +2575,16 @@ fn post(r: &Req) -> Resp {
             let _ = write_settings(vec![("scale", json!(sc))]);
             if let Some(ui) = st().ui.get() {
                 ui(Ui::Zoom(sc));
+            }
+            Resp::json(200, json!({"ok": true}))
+        }
+        "/api/window" => {
+            let action = data.get("action").and_then(Value::as_str).unwrap_or("");
+            if !["min", "max", "close", "drag"].contains(&action) {
+                return Resp::err(400, "unknown action");
+            }
+            if let Some(ui) = st().ui.get() {
+                ui(Ui::Window(action.into()));
             }
             Resp::json(200, json!({"ok": true}))
         }

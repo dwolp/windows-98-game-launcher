@@ -2129,20 +2129,30 @@ function renderDesktop() {
 // Windows 98 stops a long icon name after two lines with "..." (shown whole when selected)
 // Two lines and "...", as Explorer cuts icon names, measured on a canvas (no page layout,
 // so a folder of thousands of games opens as fast as before).
-const _fit = { ctx: null, cache: new Map() };
+const _fit = { ctx: null, ready: false, cache: new Map() };
 function fitLabel(name, width, lines = 2) {
   const key = width + "|" + name;
   if (_fit.cache.has(key)) return _fit.cache.get(key);
-  if (!_fit.ctx) { _fit.ctx = document.createElement("canvas").getContext("2d"); _fit.ctx.font = '11px "MS Sans Serif 98"'; }
+  // measured in the font the names are drawn in (the page's, 13 px); before it has loaded, nothing is kept
+  const ready = document.fonts.status === "loaded";
+  if (!_fit.ctx || !_fit.ready) {
+    const cs = getComputedStyle(document.body);
+    _fit.ctx ||= document.createElement("canvas").getContext("2d");
+    _fit.ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    _fit.ready = ready;
+  }
   const w = (t) => _fit.ctx.measureText(t).width;
   const wrap = (text) => {           // greedy word wrap; a word too long for a line breaks anywhere
     const out = []; let line = "";
+    // as the page breaks lines: at spaces, and after a hyphen
     for (const word of text.split(" ")) {
-      const t = line ? line + " " + word : word;
-      if (w(t) <= width) { line = t; continue; }
-      if (line) out.push(line);
-      line = word;
-      while (w(line) > width) { let i = line.length - 1; while (i > 1 && w(line.slice(0, i)) > width) i--; out.push(line.slice(0, i)); line = line.slice(i); }
+      word.split(/(?<=-)/).forEach((part, pi) => {
+        const t = line ? line + (pi ? "" : " ") + part : part;
+        if (w(t) <= width) { line = t; return; }
+        if (line) out.push(line);
+        line = part;
+        while (w(line) > width) { let i = line.length - 1; while (i > 1 && w(line.slice(0, i)) > width) i--; out.push(line.slice(0, i)); line = line.slice(i); }
+      });
     }
     if (line) out.push(line);
     return out;
@@ -2154,7 +2164,7 @@ function fitLabel(name, width, lines = 2) {
     for (let n = words.length - 1; n >= 1 && !res; n--) { const t = words.slice(0, n).join(" ") + "..."; if (wrap(t).length <= lines) res = t; }
     for (let t = name; !res && t.length > 1;) { t = t.slice(0, -1); if (wrap(t + "...").length <= lines) res = t + "..."; }
   }
-  _fit.cache.set(key, res);
+  if (ready) _fit.cache.set(key, res);
   return res;
 }
 function shortenLabel(span, name) {

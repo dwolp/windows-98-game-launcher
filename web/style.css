@@ -260,6 +260,8 @@ body:not(.booted) #taskbar { display: none; }
 .view-list { flex-direction: column; flex-wrap: wrap; align-content: flex-start; height: 100%; }
 .view-small .item, .view-list .item { width: 220px; height: 18px; gap: 2px; padding-left: 2px; }
 .view-list .item .lb, .view-small .item .lb, .details .lb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px 1px; }
+/* a name stays inside its item (app.js cuts it with "...", as the font has no "…" for text-overflow to draw) */
+.view-list .item .lb, .view-small .item .lb { min-width: 0; }
 .view-thumbs { display: flex; flex-wrap: wrap; align-content: flex-start; padding: 8px; gap: 10px; }
 .view-thumbs .item { width: 110px; flex-direction: column; text-align: center; }
 .view-thumbs .thumb { width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; margin-bottom: 3px;

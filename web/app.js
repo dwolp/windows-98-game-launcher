@@ -632,7 +632,10 @@ function renderItems(container, items, view, opts) {
   };
   const makeIcon = (it) => {
     const d = el("div", "item");
-    const lb = lw ? `<span class="lb"><span class="short">${esc(fitLabel(itemName(it), lw))}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(itemName(it))}</span>`;
+    // names cut with "...": icons after two lines; List and Small Icons on one line in the 220px item
+    // (194px is left for the name; the page's font has no "…" for CSS's ellipsis to draw)
+    const short = lw ? fitLabel(itemName(it), lw) : small ? fitLabel(itemName(it), 194, 1) : itemName(it);
+    const lb = lw ? `<span class="lb"><span class="short">${esc(short)}</span><span class="full">${esc(itemName(it))}</span></span>` : `<span class="lb">${esc(short)}</span>`;
     if (view === "thumbs" && it.kind === "game" && !OURS.includes(it.g.c)) {
       // a big folder asks for the picture once scrolling rests (loadThumbs), not for each one a scrollbar drag passes
       d.innerHTML = `<div class="thumb"><img class="art" loading="lazy" decoding="async" ${virt ? "data-src" : "src"}="/img?id=${encodeURIComponent(it.g.id)}&s=192" alt=""
@@ -644,6 +647,7 @@ function renderItems(container, items, view, opts) {
     } else {
       d.innerHTML = `${icw(itemIcon(it), small ? 16 : 32, false, exoBadge(it))}${lb}`;
     }
+    if (short !== itemName(it)) d.dataset.tip = itemName(it);   // a name cut short: the whole of it when pointed at
     return d;
   };
   const wire = (e, i) => {
@@ -2231,7 +2235,7 @@ function renderDesktop() {
 // so a folder of thousands of games opens as fast as before).
 const _fit = { ctx: null, ready: false, cache: new Map() };
 function fitLabel(name, width, lines = 2) {
-  const key = width + "|" + name;
+  const key = width + "|" + lines + "|" + name;
   if (_fit.cache.has(key)) return _fit.cache.get(key);
   // measured in the font the names are drawn in (the page's, 13 px); before it has loaded, nothing is kept
   const ready = document.fonts.status === "loaded";
@@ -2948,7 +2952,12 @@ function demo() {
     shownAt = Date.now();
     timer = setTimeout(hide, 5000);
   }
+  // text cut at its edge (Details cells, taskbar buttons, Add/Remove): its whole text as the tip, found when
+  // pointed at, as only then is it known whether it's cut (folder items cut with "..." have their tip already)
+  const CUT = "table.details td, .task .t, .arlist .arn";
   document.addEventListener("mouseover", (e) => {
+    const c = e.target.closest?.(CUT);
+    if (c) { if (c.scrollWidth > c.clientWidth + 1) c.dataset.tip = c.textContent.trim(); else delete c.dataset.tip; }
     let t = e.target.closest ? e.target.closest("[title],[data-tip]") : null;
     if (t && t.hasAttribute("title")) { const v = t.getAttribute("title"); t.removeAttribute("title"); if (v) t.dataset.tip = v; }
     if (t === cur) return;

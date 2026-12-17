@@ -579,6 +579,41 @@ pub fn reload_games() {
             index_for(&k);
         });
     }
+    std::thread::spawn(warm_flags);
+}
+
+/// Whether each game has a manual and Extras, found while the page is still starting (the games list
+/// needs them; asked one game at a time it took most of a second). Manuals: each manuals folder is listed
+/// once instead of one look a game.
+fn warm_flags() {
+    let gl = games();
+    let mut listed: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    for g in &gl.games {
+        if st().flags.lock().unwrap().contains_key(&g.id) {
+            continue;
+        }
+        let man = !g.man.is_empty() && {
+            let p = Path::new(&g.man);
+            match (p.parent(), p.file_name()) {
+                (Some(par), Some(name)) => listed
+                    .entry(par.to_path_buf())
+                    .or_insert_with(|| {
+                        std::fs::read_dir(par)
+                            .map(|rd| {
+                                rd.flatten()
+                                    .filter(|e| !e.file_type().is_ok_and(|t| t.is_dir()))
+                                    .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    })
+                    .contains(&name.to_string_lossy().to_lowercase()),
+                _ => p.is_file(),
+            }
+        };
+        let f = (man, extras_dir(g).is_some_and(|e| e.is_dir()));
+        st().flags.lock().unwrap().insert(g.id.clone(), f);
+    }
 }
 
 fn is_ours(g: &Game) -> bool {
@@ -607,6 +642,27 @@ fn installed(g: &Game) -> bool {
         return true;
     }
     install_dir(g).is_some_and(|d| d.is_dir()) // None: eXo's own menu entries (eXoDOS, eXoWin9x), not games
+}
+
+/// installed() for a whole games list: each collection folder is listed once (one look at the disk
+/// instead of one a game); its folders' names, in lower case, as Windows ignores case
+fn installed_in(g: &Game, dirs: &mut HashMap<PathBuf, HashSet<String>>) -> bool {
+    if is_ours(g) {
+        return true;
+    }
+    let Some(d) = install_dir(g) else { return false };
+    let (Some(par), Some(name)) = (d.parent(), d.file_name()) else { return d.is_dir() };
+    let set = dirs.entry(par.to_path_buf()).or_insert_with(|| {
+        std::fs::read_dir(par)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir())))
+                    .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    set.contains(&name.to_string_lossy().to_lowercase())
 }
 
 /// Uninstall the way eXo's Install.bat does, without its questions: delete the game's unzipped folder.
@@ -1190,8 +1246,12 @@ fn kit_names(g: &Game) -> Vec<String> {
 }
 
 fn kit_state(g: &Game) -> Map<String, Value> {
+    kit_state_in(g, &read_list(&g.c))
+}
+
+/// kit_state with the game's kit list already read (the games list reads each once, not once a game)
+fn kit_state_in(g: &Game, lst: &KitList) -> Map<String, Value> {
     let folder = PathBuf::from(parent(&g.app));
-    let lst = read_list(&g.c);
     let names = kit_names(g);
     let skipped = names.iter().any(|n| lst.skip.contains(n));
     let entry = names.iter().find(|n| lst.named.contains_key(*n));
@@ -1219,18 +1279,35 @@ fn kit_state(g: &Game) -> Map<String, Value> {
 
 /// rb = Rust-DOS's built-in Windows (eXoWin9x games), rd = Rust-DOS, exo = eXo's DOSBox(-X), pc = this Windows, '' = not installed.
 fn runs_in(g: &Game) -> &'static str {
+    runs_in_with(g, installed(g), &mut RunsCtx::new())
+}
+
+/// What runs_in reads from the kit, read once for a whole games list
+struct RunsCtx {
+    ini: HashMap<String, String>,
+    lists: HashMap<String, KitList>,
+}
+
+impl RunsCtx {
+    fn new() -> Self {
+        RunsCtx { ini: kit_ini(), lists: HashMap::new() }
+    }
+}
+
+fn runs_in_with(g: &Game, inst: bool, cx: &mut RunsCtx) -> &'static str {
     match g.c.as_str() {
         "own" => return "rd",
         "pc" => return "pc",
         _ => {}
     }
-    if !installed(g) {
+    if !inst {
         return "";
     }
-    if coll_exo_way(&g.c) {
+    if coll_exo_way_in(&cx.ini, &g.c) {
         return "exo";
     }
-    let k = kit_state(g);
+    let lst = cx.lists.entry(g.c.clone()).or_insert_with(|| read_list(&g.c));
+    let k = kit_state_in(g, lst);
     let b = |n: &str| k[n].as_bool().unwrap_or(false);
     if !(b("wanted") && b("hooked") && b("can")) {
         return "exo";
@@ -1640,7 +1717,11 @@ fn coll_way_key(key: &str) -> String {
     format!("{}in", kit_key(key))
 }
 fn coll_exo_way(key: &str) -> bool {
-    KEYS.contains(&key) && kit_ini().get(&coll_way_key(key)).is_some_and(|v| v.eq_ignore_ascii_case("exo") || v.eq_ignore_ascii_case("dosbox"))
+    coll_exo_way_in(&kit_ini(), key)
+}
+
+fn coll_exo_way_in(ini: &HashMap<String, String>, key: &str) -> bool {
+    KEYS.contains(&key) && ini.get(&coll_way_key(key)).is_some_and(|v| v.eq_ignore_ascii_case("exo") || v.eq_ignore_ascii_case("dosbox"))
 }
 
 fn close_on_exit() -> bool {
@@ -2288,16 +2369,19 @@ fn get(r: &Req) -> Resp {
         "/api/games" => {
             let gl = games();
             let mut slim = Vec::with_capacity(gl.games.len());
+            let mut cx = RunsCtx::new();
+            let mut dirs = HashMap::new();
             for g in &gl.games {
                 let (m, x) = game_flags(g);
+                let inst = installed_in(g, &mut dirs);
                 let mut o = Map::new();
                 for (k, v) in [("id", &g.id), ("c", &g.c), ("t", &g.t), ("y", &g.y), ("g", &g.g), ("d", &g.d), ("p", &g.p)] {
                     o.insert(k.into(), json!(v));
                 }
-                o.insert("i".into(), json!(installed(g)));
+                o.insert("i".into(), json!(inst));
                 o.insert("m".into(), json!(m));
                 o.insert("x".into(), json!(x));
-                o.insert("r".into(), json!(runs_in(g)));
+                o.insert("r".into(), json!(runs_in_with(g, inst, &mut cx)));
                 o.insert("me".into(), json!(if m { ext_of(&g.man) } else { String::new() }));
                 slim.push(Value::Object(o));
             }

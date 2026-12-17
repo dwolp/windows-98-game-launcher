@@ -85,6 +85,9 @@ const COLL_TYPE = { w9x: "Windows 95 Game", w3x: "Windows 3.1 Game", dos: "MS-DO
 const COLL_DRIVE = { w9x: "C", w3x: "D", dos: "E", own: "F", pc: "G" };
 const OURS = ["own", "pc"];                       // games we added: Rust-DOS launchers, and PC games
 const gameIcon = (g) => (g.c === "pc" ? "exe:" + g.id : COLL_ICON[g.c]);
+// String order made once: localeCompare with options sets up its rules on every call (10,000 games took half a second)
+const cmp = new Intl.Collator().compare;                                            // the order localeCompare gives
+const cmpN = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;   // 2 before 10, case ignored
 
 async function loadGames() {
   const data = await api("/api/games");
@@ -112,7 +115,7 @@ function setFavs(ids, on) {
   store.set("favorites", f);
   refreshAll("favorites");
 }
-const favGames = () => favIds().map((id) => BY_ID[id]).filter(Boolean).sort((a, b) => a.t.localeCompare(b.t));
+const favGames = () => favIds().map((id) => BY_ID[id]).filter(Boolean).sort((a, b) => cmp(a.t, b.t));
 
 // Play time: what the desktop measured for the games started from it (plays.json)
 const PLAY_KEYS = ["ps", "pn", "pl"];
@@ -275,7 +278,7 @@ function byGroups(by) {
   const m = new Map();
   for (const g of GAMES) for (const v of byValues(g, by)) { if (!m.has(v)) m.set(v, 0); m.set(v, m.get(v) + 1); }
   const keys = [...m.keys()].sort((x, y) => (x === "Unknown") - (y === "Unknown") ||
-    x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" }));
+    cmpN(x, y));
   return keys.map((v) => [v, m.get(v)]);
 }
 const MYCOMP = { type: "mycomputer" };
@@ -362,13 +365,13 @@ function sortItems(items, key, desc) {
   if (PLAY_KEYS.includes(key)) {
     const games = items.filter((i) => i.kind === "game").sort((a, b) => {
       const x = playVal(a.g, key), y = playVal(b.g, key);
-      return (typeof x === "number" ? x - y : x.localeCompare(y)) || b.g.t.localeCompare(a.g.t);
+      return (typeof x === "number" ? x - y : cmp(x, y)) || cmp(b.g.t, a.g.t);
     });
     return folders.concat(desc ? games.reverse() : games);
   }
   const games = items.filter((i) => i.kind === "game").sort((a, b) =>
-    (a.g[key] || "\uffff").localeCompare(b.g[key] || "\uffff", undefined, { numeric: true, sensitivity: "base" }) ||
-    a.g.t.localeCompare(b.g.t));
+    cmpN(a.g[key] || "\uffff", b.g[key] || "\uffff") ||
+    cmp(a.g.t, b.g.t));
   return folders.concat(desc ? games.reverse() : games);
 }
 
@@ -1290,7 +1293,7 @@ function openFolder(node, { explore = false } = {}) {
     switch (n.type) {
       case "desktop": return [MYCOMP, ROOT, { type: "bin" }];
       case "mycomputer": case "root": case "by": return folderItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
-      case "coll": return gamesOf(n.c).filter((g) => isExo(g)).sort((a, b) => a.t.localeCompare(b.t)).map((g) => child(n, { type: "game", g }));
+      case "coll": return gamesOf(n.c).filter((g) => isExo(g)).sort((a, b) => cmp(a.t, b.t)).map((g) => child(n, { type: "game", g }));
       case "game": return n.g.x ? [extrasNode(n.g, n)] : [];
       case "extras": return extrasItems(n).filter((i) => i.kind === "folder").map((i) => i.node);
       default: return [];
@@ -1418,9 +1421,10 @@ function openFolder(node, { explore = false } = {}) {
     if (st.node.type === "played" && st.sortFor !== st.node) { st.sort = "ps"; st.desc = true; }
     else if (st.node.type !== "played" && PLAY_KEYS.includes(st.sort)) { st.sort = "t"; st.desc = false; }
     st.sortFor = st.node;
-    items = sortItems(folderItems(st.node), st.sort, st.desc);
+    items = folderItems(st.node);
     const total = items.length, words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length) items = items.filter((it) => { const t = itemName(it).toLowerCase(); return words.every((w) => t.includes(w)); });
+    items = sortItems(items, st.sort, st.desc);   // after the filter: only what's shown is sorted
     W.setTitle((st.tree ? "Exploring - " : "") + nodeName(st.node));
     syncTree();
     W.setIcon(nodeIcon(st.node, true));
@@ -1538,7 +1542,7 @@ function refreshAll(what) { for (const w of OPEN_FOLDERS) w.refresh(what); if (w
 
 // ------------------------------------------------------------------ Start menu
 function gameRows(list) {
-  const rows = (gs) => gs.sort((a, b) => a.t.localeCompare(b.t)).map((g) => (isExo(g)
+  const rows = (gs) => gs.sort((a, b) => cmp(a.t, b.t)).map((g) => (isExo(g)
     ? { label: g.t, icon: "programs", sub: () => gameSubmenu(g) }
     : { label: g.t, icon: gameIcon(g), action: () => launch(g.id) }));
   if (list.length <= 60) return rows(list);
@@ -2693,16 +2697,17 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
   applyDesk();
   applyCrt();
   const quiet = /resumed=1/.test(location.search) || /demo=/.test(location.hash);
-  try {
-    await loadGames();
-  } catch (e) {
-    document.body.classList.add("booted");
-    msgBox("Windows", "Could not load the games: " + esc(e.message), "error");
-    return;
-  }
+  // the games list loads while the logo shows, not before it
+  const loading = loadGames().then(() => null, (e) => e);
   const su = startupSettings();     // System Configuration Utility: the logo and the sound can be left out
   const logo = !quiet && su.logo;
   if (logo) { await showBootLogo(3800); await new Promise((r) => setTimeout(r, 500)); }
+  const failed = await loading;
+  if (failed) {
+    document.body.classList.add("booted");
+    msgBox("Windows", "Could not load the games: " + esc(failed.message), "error");
+    return;
+  }
   setTimeout(() => {
     document.body.classList.add("booted", "hourglass");
     renderDesktop();
@@ -3289,7 +3294,7 @@ function showAddRemove() {
     let resort = 0;
     const fill = () => {
       const keepIds = new Set([...picked].map((i) => list[i]?.id));
-      list = ALL.filter((g) => isExo(g) && g.i).sort((a, b) => a.t.localeCompare(b.t));
+      list = ALL.filter((g) => isExo(g) && g.i).sort((a, b) => cmp(a.t, b.t));
       if (sortSel.value === "s") list.sort((a, b) => (SIZE_DONE.get(b.id)?.bytes ?? -1) - (SIZE_DONE.get(a.id)?.bytes ?? -1));
       picked = new Set(list.map((g, i) => (keepIds.has(g.id) ? i : -1)).filter((i) => i >= 0));
       sel = picked.size ? Math.min(...picked) : -1;
@@ -3544,7 +3549,7 @@ function showHelp(topic) {
   // Index: every topic's words, A to Z; typing picks the first that starts so
   const KW = [];
   for (const tp of Object.values(TOPICS)) for (const k of tp.kw) KW.push([k, tp.id]);
-  KW.sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: "base" }));
+  KW.sort((a, b) => cmpN(a[0], b[0]));
   const kwBox = $(".hhkw", W.body), q = $(".hhq", W.body);
   let kwSel = -1;
   kwBox.innerHTML = KW.map(([k], i) => `<div data-i="${i}">${esc(k)}</div>`).join("");

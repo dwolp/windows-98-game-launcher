@@ -1997,7 +1997,50 @@ fn scan_game(path: &str) -> Result<Value, String> {
     programs.truncate(300);
     let progs: Vec<Value> = programs.into_iter().map(|(rel, kind, size, _)| json!({"rel": rel, "kind": kind, "size": size})).collect();
     let mode = if discs.is_empty() { "installed" } else { "disc" };
-    Ok(json!({"dir": pstr(&d), "name": name, "year": year, "discs": discs, "programs": progs, "mode": mode}))
+    let groups = disc_groups(&discs);
+    Ok(json!({"dir": pstr(&d), "name": name, "year": year, "discs": discs, "groups": groups, "programs": progs, "mode": mode}))
+}
+
+re!(DISC_MARK, r"(?i)[\s._-]*[\(\[]?\b(?:disc|disk|cd|dvd)[\s._-]*(?:\d{1,2}|[a-d])\b(?:\s*of\s*\d+)?[\)\]]?");
+const DISC_PREF: [&str; 8] = [".cue", ".chd", ".ccd", ".mds", ".gdi", ".toc", ".iso", ".nrg"];
+
+/// A folder's CD images as games: one image a disc (a .cue before an .iso of the same name), and the
+/// discs of one game together, by their names without "(Disc 2)", "CD1" and the like.
+fn disc_groups(discs: &[String]) -> Vec<Value> {
+    let rank = |f: &str| DISC_PREF.iter().position(|e| *e == ext_of(f)).unwrap_or(99);
+    let stem = |f: &str| stem_of(Path::new(f));
+    let mut best: Vec<String> = vec![];
+    for f in discs {
+        match best.iter_mut().find(|b| stem(b).to_lowercase() == stem(f).to_lowercase()) {
+            Some(b) => {
+                if rank(f) < rank(b) {
+                    *b = f.clone();
+                }
+            }
+            None => best.push(f.clone()),
+        }
+    }
+    let mut groups: Vec<(String, Vec<String>)> = vec![];
+    for f in best {
+        let base = DISC_MARK.replace_all(&stem(&f), "").replace('_', " ");
+        let base = base.trim().trim_end_matches(['-', ' ', '.']).to_string();
+        let base = if base.is_empty() { stem(&f) } else { base };
+        match groups.iter_mut().find(|g| g.0.to_lowercase() == base.to_lowercase()) {
+            Some(g) => g.1.push(f),
+            None => groups.push((base, vec![f])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(base, mut fs)| {
+            fs.sort();
+            let (name, year) = match NAME_YEAR.captures(&base) {
+                Some(m) => (m[1].to_string(), m[2].to_string()),
+                None => (base.clone(), String::new()),
+            };
+            json!({"name": name, "year": year, "discs": fs})
+        })
+        .collect()
 }
 
 fn make_config(args: &[String]) -> (i32, String) {
@@ -2071,6 +2114,11 @@ fn add_game(data: &Value) -> Result<Value, String> {
         args.extend(["--installed".into(), pstr(&d), "--program".into(), pstr(&prog), "--game-program".into(), format!("C:\\{}", rel.replace('/', "\\"))]);
     } else {
         args.extend(["--installed".into(), pstr(&library.join(safe_name(&name)).join("C"))]); // the install goes to the library
+        // one game's discs from a folder of several games' CD images (all of them when not given)
+        for x in data.get("discs").and_then(Value::as_array).into_iter().flatten() {
+            let f = program_in(&d, x.as_str().unwrap_or("")).ok_or("One of the CD images isn't in the folder.")?;
+            args.extend(["--disc".into(), pstr(&f)]);
+        }
     }
     let mut dry = args.clone();
     dry.push("--dry-run".into());

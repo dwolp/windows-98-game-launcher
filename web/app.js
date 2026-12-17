@@ -2349,6 +2349,8 @@ const IE_SITES = [
     ["Netscape", "home.netscape.com"], ["Microsoft", "www.microsoft.com"], ["Apple", "www.apple.com"], ["Amazon.com", "www.amazon.com"], ["eBay", "www.ebay.com"], ["AOL", "www.aol.com"]]],
 ];
 let ieScrollCss = null;
+// a year as the archive's time: that year on today's date (the copy nearest 17 December 1998, on 17 December)
+const ieTs = (year) => { const d = new Date(); return `${year}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`; };
 const ieAddr = (u) => (/^[a-z]+:\/\//i.test(u) ? u : "http://" + u);
 const ieSrc = (ts, u) => `/api/web?ts=${encodeURIComponent(ts)}&url=${encodeURIComponent(ieAddr(u))}`;
 const ieDate = (ts) => { const m = /^(\d{4})(\d\d)?(\d\d)?/.exec(ts || ""); if (!m) return "";
@@ -2357,7 +2359,7 @@ const ieDate = (ts) => { const m = /^(\d{4})(\d\d)?(\d\d)?/.exec(ts || ""); if (
 // The start page: 1998's famous sites, for the year picked
 function ieStartPage(year) {
   const groups = IE_SITES.map(([h, sites]) => `<td valign="top" width="33%"><font face="Arial" size="2"><b>${esc(h)}</b><br>
-    ${sites.map(([t, u]) => `<a href="${esc(ieSrc(String(year), u))}">${esc(t)}</a>`).join("<br>\n")}</font><br><br></td>`);
+    ${sites.map(([t, u]) => `<a href="${esc(ieSrc(ieTs(year), u))}">${esc(t)}</a>`).join("<br>\n")}</font><br><br></td>`);
   const rows = [];
   for (let i = 0; i < groups.length; i += 3) rows.push(`<tr>${groups.slice(i, i + 3).join("")}</tr>`);
   return `<html><head><title>Start Page</title><meta name="w98-start" content="1"></head>
@@ -2366,7 +2368,7 @@ function ieStartPage(year) {
       <font face="Arial" size="5" color="#ffffff"><b>The Web in ${year}</b></font><br>
       <font face="Arial" size="2" color="#c0c0ff">Pages as they were, from the Wayback Machine at web.archive.org</font></td></tr></table>
     <p><font face="Times New Roman" size="3">Type an address in the <b>Address</b> bar, or pick a site. The <b>Year</b> box takes you to another year.
-    Old pages can take a while to come: the archive looks for the copy nearest the middle of the year.</font></p>
+    Old pages can take a while to come: the archive looks for the copy nearest today's date in that year.</font></p>
     <hr size="1" noshade><table width="100%" cellpadding="4" cellspacing="0">${rows.join("")}</table><hr size="1" noshade>
     <font face="Arial" size="1" color="#808080">Best viewed with Internet Explorer 5 at 800 x 600. Scripts, Java and plug-ins don't run here.</font>
     </body></html>`;
@@ -2414,7 +2416,7 @@ function openBrowser(addr) {
     if (!text) return;
     const typed = store.get("ieTyped", []).filter((x) => x !== text);
     store.set("ieTyped", [text, ...typed].slice(0, 15));
-    load({ ts: String(st.year), url: text });
+    load({ ts: ieTs(st.year), url: text });
   };
   const back = () => { if (st.back.length) { st.fwd.push(st.cur); load(st.back.pop(), "hist"); } };
   const fwd = () => { if (st.fwd.length) { st.back.push(st.cur); load(st.fwd.pop(), "hist"); } };
@@ -2453,7 +2455,7 @@ function openBrowser(addr) {
     { sep: true },
     ...IE_SITES.map(([h, sites]) => ({ label: h, icon: "folder", sub: () => sites.map(([t, u]) => ({ label: t, icon: "iepage", action: () => go(u) })) })),
     ...(favs().length ? [{ sep: true }] : []),
-    ...favs().map((f) => ({ label: f.t, icon: "iepage", action: () => load({ ts: f.ts || String(st.year), url: f.url }) })),
+    ...favs().map((f) => ({ label: f.t, icon: "iepage", action: () => load({ ts: f.ts || ieTs(st.year), url: f.url }) })),
   ];
   const organizeFavs = () => {
     const D = dialog("Organize Favorites", `<div class="dlgbody">Pick a page and click Delete to take it off the Favorites menu.
@@ -2483,14 +2485,14 @@ function openBrowser(addr) {
       { label: "&Home Page", action: home }, { label: "&Search the Web", action: () => go("www.altavista.digital.com") }],
     Favorites: favItems,
     Help: () => [{ label: "&About Internet Explorer", action: () => dialog("About Internet Explorer", `<div class="msg">${img("ie")}<div class="t"><b>Internet Explorer</b><br>for Windows 98 Game Launcher<br><br>
-      The web as it was, from the Wayback Machine at web.archive.org: the copy of a page nearest the year in the Year box.<br><br>
+      The web as it was, from the Wayback Machine at web.archive.org: the copy of a page nearest today's date in the year in the Year box.<br><br>
       Pages show without their scripts, Java or plug-ins, and nothing is sent to the sites themselves.</div></div>`, [["OK", null, true]], { w: 380 }) }],
   });
 
   // a year: the start page in it, or the page you're on as it was then
   const setYear = (y) => {
     st.year = y; store.set("ieYear", y); $(".ieyr", W.body).value = String(y);
-    load(st.cur ? { ts: String(y), url: st.cur.url } : null, st.cur ? "go" : "hist");
+    load(st.cur ? { ts: ieTs(y), url: st.cur.url } : null, st.cur ? "go" : "hist");
   };
   $(".ieyr", W.body).onchange = (e) => setYear(+e.target.value);
   $(".iego", W.body).onclick = () => go(url.value);
@@ -2544,7 +2546,7 @@ function openBrowser(addr) {
       }
       const u = new URL(orig);
       u.search = new URLSearchParams(new FormData(f, e.submitter)).toString();
-      load({ ts: q.searchParams.get("ts") || cap[0] || String(st.year), url: u.toString() });
+      load({ ts: q.searchParams.get("ts") || cap[0] || ieTs(st.year), url: u.toString() });
     }, true);
     for (const f of doc.querySelectorAll("frame, iframe")) {
       f.addEventListener("load", () => hook(f.contentDocument));
@@ -2580,7 +2582,7 @@ function openBrowser(addr) {
   W.el.addEventListener("keydown", keys);
   W.el.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.button === 3 ? back() : fwd(); } });
   st.cur = undefined;   // the first page isn't Back's
-  if (addr) load({ ts: String(st.year), url: addr }); else load(null);
+  if (addr) load({ ts: ieTs(st.year), url: addr }); else load(null);
   st.back = [];
   sync();
   return W;
@@ -3845,7 +3847,7 @@ function helpBooks() {
     ] },
     { book: "Browsing the Web", topics: [
       { id: "web", t: "The web of 1998", kw: ["Internet Explorer", "web pages", "browsing", "Wayback Machine", "1998", "year, the web's", "old websites"], html: `
-        <p>Internet Explorer shows the web as it was: the Wayback Machine's copy of a page (web.archive.org), the one nearest the year in the <b>Year</b> box.</p>
+        <p>Internet Explorer shows the web as it was: the Wayback Machine's copy of a page (web.archive.org), the one nearest today's date in the year in the <b>Year</b> box. On 17 December, for example, 1998 shows the copy nearest 17 December 1998.</p>
         <p><b>To open a page</b></p>
         ${steps("Double-click <b>Internet Explorer</b> on the desktop, or click its button next to Start.", "Type an address in the <b>Address</b> bar, such as www.blizzard.com, and press ENTER. Or click a site on the start page, or on the <b>Favorites</b> menu.")}
         <p>Picking another year shows the page you're on as it was then. Links stay in the year of the page you're on.</p>

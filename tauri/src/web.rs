@@ -132,6 +132,16 @@ fn fetch(ts: &str, url: &Url) -> Page {
         return Page { ctype, body };
     }
     let base = Url::parse(&orig).unwrap_or_else(|_| url.clone());
+    // the character set: what the archive says, unless it says UTF-8 (or nothing) of a page that isn't:
+    // then Windows' own (1998's pages were mostly that), so "Blizzard Entertainment's" keeps its '
+    let said = ctype.to_ascii_lowercase();
+    let ctype = if std::str::from_utf8(&body).is_ok() {
+        if said.contains("charset") { ctype } else { "text/html; charset=utf-8".into() }
+    } else if said.contains("charset") && !said.contains("utf-8") {
+        ctype
+    } else {
+        "text/html; charset=windows-1252".into()
+    };
     Page { ctype, body: rewrite(&body, &base, &cap_ts) }
 }
 

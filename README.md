@@ -7,6 +7,16 @@ menus and windows that look and sound like Windows 98.
 eXo's games start the way eXo starts them. With [Rust-DOS](https://github.com/dividebysandwich/rust-dos)
 they can play in Rust-DOS instead, game by game (a game's Properties > Plays in).
 
+## Features
+
+- **Windows 98 desktop:** a Start menu, taskbar and folders that look and sound like the real thing, with an optional full-screen mode.
+- **eXo collections:** over 10,000 games to browse, install, uninstall and play, either eXo's way or in Rust-DOS.
+- **Your own old games:** add them from a CD image, a real CD or an installed folder, and they play in Rust-DOS.
+- **Your PC games:** newer Windows games you've installed, started from the same desktop.
+- **Favorites and play times:** recently played, most played, and shortcuts on the desktop.
+- **Internet Explorer 1998 mode:** browse old websites as they looked back then.
+- **Help:** a built-in help guide and a setup wizard.
+
 ## What's in here
 
 - `tauri/` – the app (Rust, Tauri 2)

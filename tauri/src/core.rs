@@ -1592,7 +1592,7 @@ fn setup_info() -> Value {
         } else if g.c == "own" {
             let conf = own_profile(g);
             let needs = conf.as_ref().is_some_and(|c| read_text(c).map(|t| t.contains(NEEDS_PROGRAM)).unwrap_or(false));
-            own.push(json!({"file": name_of(Path::new(&g.app)), "name": g.t,
+            own.push(json!({"id": g.id, "file": name_of(Path::new(&g.app)), "name": g.t,
                             "profile": conf.as_ref().map(|c| stem_of(c)).unwrap_or_default(), "needsProgram": needs}));
         }
     }

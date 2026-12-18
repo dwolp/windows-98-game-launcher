@@ -144,11 +144,61 @@ async function launch(id, how = "") {
   try {
     const r = await api("/api/launch", { id, how });
     if (r.recent) { RECENT = r.recent; refreshAll("recent"); }
+    if (BY_ID[id]?.c === "own") watchForInstall(id);
   } catch (e) {
     STARTED.delete(id);
     document.body.classList.remove("hourglass");
     msgBox("Error", esc(e.message), "error");
   }
+}
+
+// A game added from its CD image runs its setup until it has a program. Started from here, the desktop
+// waits for Rust-DOS to close (its play time is written then: PLAYS[id].n goes up) and asks for the program.
+// Kept in localStorage, so a desktop closed and opened again during the setup still asks.
+const INSTALLS_KEY = "w98installs";
+const installs = () => { try { return JSON.parse(localStorage.getItem(INSTALLS_KEY)) || {}; } catch { return {}; } };
+const saveInstalls = (o) => localStorage.setItem(INSTALLS_KEY, JSON.stringify(o));
+async function watchForInstall(id) {
+  const info = await api("/api/setupinfo").catch(() => null);
+  const o = info?.own.find((x) => x.id === id);
+  if (!o?.needsProgram) return;
+  saveInstalls({ ...installs(), [id]: { file: o.file, name: o.name, n: PLAYS[id]?.n || 0 } });
+}
+let checkingInstalls = false;
+async function checkInstalls() {
+  if (DEMO || checkingInstalls) return;
+  const all = installs();
+  const done = Object.entries(all).filter(([id, p]) => (PLAYS[id]?.n || 0) > p.n);
+  if (!done.length) return;
+  checkingInstalls = true;
+  try {
+    for (const [id] of done) delete all[id];
+    saveInstalls(all);
+    for (const [, p] of done) await askForProgram(p);
+  } finally { checkingInstalls = false; }
+}
+async function askForProgram(p) {
+  const info = await api("/api/setupinfo").catch(() => null);
+  if (!info?.own.find((x) => x.file === p.file)?.needsProgram) return;   // set already, or removed
+  let r;
+  try { r = await api("/api/programs", { file: p.file }); } catch { r = { programs: [] }; }
+  if (!r.programs.length) {
+    return msgBox(p.name, `Rust-DOS has closed, but ${esc(p.name)} isn't installed yet: there are no programs on its drive C:.<br><br>Play it again to run its setup.`, "info");
+  }
+  await new Promise((resolve) => {
+    let sel = 0;
+    const W = dialog(p.name, `<div class="dlgbody">Rust-DOS has closed. If ${esc(p.name)}'s setup is done, pick the program that starts the game:
+      <div class="listbox sunken" style="height:150px;margin-top:6px">${r.programs.map((x, i) => `<div class="${i ? "" : "sel"}">${esc(x.rel)}</div>`).join("")}</div>
+      <div style="margin-top:6px">Not now: playing it runs its setup again. Games Setup, on Your Games, can set the program later.</div></div>`,
+      [["OK", async () => { const res = await setupCall("/api/setprogram", { file: p.file, program: r.programs[sel].rel });
+        if (res) { await afterSetupChange(); msgBox(p.name, `${esc(p.name)} is ready: playing it now starts ${esc(r.programs[sel].rel)}.`, "info"); } resolve(); }, true],
+       ["Not now", () => resolve()]], { w: 400 });
+    const prev = W.onClose; W.onClose = () => { prev?.(); resolve(); };
+    $$(".listbox div", W.body).forEach((d, i) => {
+      d.onmousedown = () => { $$(".listbox div", W.body).forEach((x) => x.classList.remove("sel")); d.classList.add("sel"); sel = i; };
+      d.ondblclick = () => $(".btn.default", W.body).click();
+    });
+  });
 }
 
 // ------------------------------------------------------------------ places
@@ -3086,7 +3136,13 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     // after eXo's setup (install, uninstall) the app calls this
     window.onPlayFailed = (text) => { STARTED.clear(); msgBox("Rust-DOS", esc(text), "warn"); };
     window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => { refreshAll(); [...WINS].find((w) => w.addRemove)?.refresh?.(); }); };
-    addEventListener("focus", () => { if (Date.now() - last > 5000) { last = Date.now(); EXTRAS.clear(); loadGames().then(() => refreshAll()); setTimeout(checkNotices, 1500); } });
+    // back from a game: the games and play times again (always while a setup is waited for: checkInstalls)
+    addEventListener("focus", () => {
+      if (Date.now() - last > 5000 || Object.keys(installs()).length) {
+        last = Date.now(); EXTRAS.clear(); loadGames().then(() => { refreshAll(); checkInstalls(); }); setTimeout(checkNotices, 1500);
+      }
+    });
+    if (!DEMO) setTimeout(checkInstalls, 2500);   // closed and opened again during a setup
     demo();
     if (!quiet) openStartFolder(su.open);
     if (FIRST_RUN && !DEMO) setTimeout(() => firstRunWizard(), 800);
@@ -3802,7 +3858,7 @@ function helpBooks() {
         <p><b>To add a game</b></p>
         ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "Click <b>Install</b>, and follow the steps.")}
         ${go("addremove", "Add/Remove Programs")}
-        <p>The first step asks what kind of game it is: an old game for Rust-DOS from its CD image, an old game installed already, or a Windows game for this PC. Old games are added one at a time; if a game has more CDs, pick the first, and the others in its folder come along. When you add a CD image, Rust-DOS can start the game's setup right away. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
+        <p>The first step asks what kind of game it is: an old game for Rust-DOS from its CD image, an old game installed already, or a Windows game for this PC. Old games are added one at a time; if a game has more CDs, pick the first, and the others in its folder come along. When you add a CD image, Rust-DOS can start the game's setup right away. When you close Rust-DOS after the setup, the desktop asks which program starts the game. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
         <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to change or remove; or right-click one and click <b>Delete</b>.</p>` },
     ] },
     { book: "Removing Games", topics: [
@@ -4287,7 +4343,7 @@ function addGameWizard(prefill = {}, done) {
     W.close();
     await afterSetupChange();
     if (st.kind === "rd" && st.mode === "disc") {
-      if (await ask("Add Game", `${esc(st.name)} is in CD Games now.<br><br>Install it now? Rust-DOS starts its setup from the CD image. If you say No, Start, Programs, CD Games starts it later.<br><br>After the setup, close Rust-DOS and tell the desktop which program starts the game: in Control Panel, open Games Setup, click the Your Games tab, pick the game, and click Set Program.`)) launch(r.id);
+      if (await ask("Add Game", `${esc(st.name)} is in CD Games now.<br><br>Install it now? Rust-DOS starts its setup from the CD image. If you say No, Start, Programs, CD Games starts it later.<br><br>When the setup is done, close Rust-DOS: the desktop then asks which program starts the game.`)) launch(r.id);
     } else msgBox("Add Game", `${esc(st.name)} is in ${st.kind === "pc" ? "PC Games" : "CD Games"} now.`, "info");
     done?.(await api("/api/setupinfo").catch(() => null));
   };

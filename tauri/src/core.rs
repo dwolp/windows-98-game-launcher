@@ -2217,7 +2217,11 @@ fn cd_setup(root: &Path) -> Result<String, String> {
             }
         }
     }
-    find("SETUP.EXE").ok_or_else(|| format!("There's no setup program on the CD in {}: no AUTORUN.INF, and no SETUP.EXE.", pstr(root)))
+    // then the names DOS games' CDs used too (Little Big Adventure's has INSTALL.BAT)
+    ["SETUP.EXE", "INSTALL.EXE", "INSTALL.BAT", "INSTALL.COM", "SETUP.BAT", "SETUP.COM"]
+        .iter()
+        .find_map(|n| find(n))
+        .ok_or_else(|| format!("There's no setup program on the CD in {}: no AUTORUN.INF, and no SETUP or INSTALL program.", pstr(root)))
 }
 
 fn add_game(data: &Value) -> Result<Value, String> {

@@ -1723,10 +1723,38 @@ fn notices() -> Value {
 }
 
 /// The web pages Windows Update may open (only these: the page can't ask for any other address).
-const WEB_PAGES: [(&str, &str); 2] = [
+const WEB_PAGES: [(&str, &str); 3] = [
     ("exo", "https://www.retro-exo.com/"),
     ("rustdos", "https://github.com/dividebysandwich/rust-dos/releases"),
+    ("launcher", "https://github.com/dwolp/windows-98-game-launcher/releases"),
 ];
+
+/// This launcher's version, and the newest one on GitHub (Windows Update). GitHub is asked once an hour at
+/// most, only when Windows Update opens; the request says nothing but a program name. Nothing is downloaded.
+fn app_update() -> Value {
+    static LAST: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
+    let have = env!("CARGO_PKG_VERSION");
+    let cached = LAST.lock().unwrap().as_ref().filter(|(t, _)| t.elapsed() < std::time::Duration::from_secs(3600)).map(|(_, v)| v.clone());
+    let latest = cached.unwrap_or_else(|| {
+        let v = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(8))
+            .user_agent("windows-98-game-launcher")
+            .build()
+            .get("https://api.github.com/repos/dwolp/windows-98-game-launcher/releases/latest")
+            .set("Accept", "application/vnd.github+json")
+            .call()
+            .ok()
+            .and_then(|r| r.into_string().ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map(|j| s(&j, "tag_name").trim_start_matches('v').to_string())
+            .unwrap_or_default();
+        if !v.is_empty() {
+            *LAST.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+        }
+        v
+    });
+    json!({"installed": have, "latest": latest})
+}
 
 // ------------------------------------------------------- Games Setup
 
@@ -2981,6 +3009,7 @@ fn get(r: &Req) -> Resp {
             };
         }
         "/api/notices" => return Resp::json(200, notices()),
+        "/api/appupdate" => return Resp::json(200, app_update()),
         "/api/version" => {
             let v = std::fs::read_to_string(rustdos().join("latest-version")).map(|s| s.trim().to_string()).unwrap_or_default();
             return Resp::json(200, json!({"version": v}));

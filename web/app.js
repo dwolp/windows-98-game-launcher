@@ -2026,7 +2026,9 @@ async function showUpdate() {
   if (raiseOne("update")) return;
   const W = dialog("Windows Update", `<div class="dlgbody upd">
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">${img("update", 32)}<div>Windows Update tells you what's installed and where the updates are.</div></div>
-    <fieldset><legend>Rust-DOS</legend><div class="${up ? "upnew" : ""}">${rd}</div>
+    <fieldset><legend>Windows 98 Game Launcher</legend><div class="wapp">Checking for a newer version...</div>
+      <div style="text-align:right;margin-top:8px"><button class="btn wlr"><span>Launcher Re<u>l</u>eases...</span></button></div></fieldset>
+    <fieldset style="margin-top:8px"><legend>Rust-DOS</legend><div class="${up ? "upnew" : ""}">${rd}</div>
       ${RUSTDOS_OK ? `<div style="text-align:right;margin-top:8px"><button class="btn wrd"><span>Rust-DOS <u>R</u>eleases...</span></button></div>` : ""}</fieldset>
     <fieldset style="margin-top:8px"><legend>eXo's collections</legend>${exo}
       <div style="margin-top:8px">eXo's updates and news are on eXo's website.</div>
@@ -2035,6 +2037,17 @@ async function showUpdate() {
   const web = (page) => api("/api/web", { page }).catch((e) => msgBox("Windows Update", esc(e.message || String(e)), "error"));
   $(".wrd", W.body)?.addEventListener("click", () => web("rustdos"));
   $(".wexo", W.body).addEventListener("click", () => web("exo"));
+  $(".wlr", W.body).addEventListener("click", () => web("launcher"));
+  // the launcher: this version, and the newest release on GitHub (asked only now, as the window opens)
+  const appText = (a) => {
+    const up = a.latest && newer(a.latest, a.installed);
+    return `<div class="${up ? "upnew" : ""}">Installed: <b>${esc(a.installed)}</b><br>Newest release: <b>${esc(a.latest || "unknown")}</b><br><br>` +
+      (up ? "A newer version is out. Download its zip from the releases page, close the launcher, and unzip it over this folder. Your settings and games stay as they are."
+        : a.latest ? "You have the newest version." : "GitHub couldn't be reached to find the newest version.") + "</div>";
+  };
+  (DEMO ? Promise.resolve({ installed: "0.1.0", latest: "0.1.0" }) : api("/api/appupdate"))
+    .then((a) => { const e = $(".wapp", W.body); if (e) e.innerHTML = appText(a); })
+    .catch(() => { const e = $(".wapp", W.body); if (e) e.textContent = "GitHub couldn't be reached to find the newest version."; });
 }
 function showRun() {
   if (raiseOne("run")) return;

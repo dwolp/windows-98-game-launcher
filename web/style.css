@@ -507,3 +507,30 @@ textarea.field { font: inherit; height: auto; }
 .hhdoc .hgo img { vertical-align: middle; }
 .hhdoc .hgo a:first-child { text-decoration: none; }
 .hhdoc .hnote { margin-bottom: 4px; }
+
+/* ------------------------------------------------------------ Defragmenter (defragmenter.js) */
+.bsw .wbody { padding: 0 2px 2px; }
+.bs-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 4px; }
+.bs-box { padding: 2px 6px; min-width: 76px; background: #fff; white-space: nowrap; }
+.bs-time { text-align: right; }
+.bs-map { margin: 0 4px; padding: 3px; background: #fff; align-self: center; }
+.bs-grid { display: grid; gap: 1px; }
+.bs-c { width: 16px; height: 16px; box-sizing: border-box; background: #0000a8; display: flex; align-items: center; justify-content: center;
+  font-weight: bold; font-size: 11px; line-height: 1; cursor: default;
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.45), inset -1px -1px rgba(0, 0, 0, 0.5); }
+.bs-c.alt { background: #00a8a8; }
+.bs-c:not(.open):not(.bad):not(.wrong):active { background: #5f5fff; }
+.bs-c.open { background: #fff; box-shadow: inset 0 0 0 1px #e4e4e4; }
+/* marked: red with a white X; bad (shown when the game is lost): black with a red X, Disk Defragmenter's damaged area */
+.bs-c.flag { background: #e00000 var(--xw) center no-repeat; }
+.bs-c.bad { background: #000 var(--xr) center no-repeat; }
+.bs-c.boom { background-color: #ff5050; background-image: none; box-shadow: inset 0 0 0 2px #000; }
+.bs-c.boom::after { content: "!"; color: #000; font-size: 12px; }
+.bs-c.wrong { background: #fff; color: #e00000; }
+.bs-c.wrong::after { content: "x"; font-size: 13px; }
+.bs-c.n1 { color: #0000c0; } .bs-c.n2 { color: #007000; } .bs-c.n3 { color: #c00000; } .bs-c.n4 { color: #000070; }
+.bs-c.n5 { color: #800000; } .bs-c.n6 { color: #007878; } .bs-c.n7 { color: #000; } .bs-c.n8 { color: #707070; }
+.bs-status { display: flex; gap: 2px; margin-top: 6px; }
+.bs-status > div { padding: 1px 4px; white-space: nowrap; }
+.bs-st1 { flex: 1; min-width: 150px; }
+.bs-st2 { width: 80px; }

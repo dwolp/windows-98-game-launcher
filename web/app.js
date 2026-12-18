@@ -61,6 +61,7 @@ const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104"
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
 function icoUrl(key, size = 32) {
   if (key === "rustdos") return RUSTDOS_URL;
+  if (key === "defragmenter") return "defragmenter.svg";   // Defragmenter's own icon (defragmenter.js)
   if (key.startsWith("exe:")) return `/exeicon?id=${encodeURIComponent(key.slice(4))}&s=${size}`;
   const n = ICO[key] || key;
   return `${W98}icons/${n}${size === 16 && NO16.has(n) ? "" : "-" + size}.ico`;
@@ -1876,6 +1877,7 @@ function startItems() {
     { label: "&Programs", icon: "programs", sub: () => [
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
       ...(ALL.some((g) => g.mu) ? [{ label: "Game Music", icon: "jukebox", sub: musicMenu }] : []),
+      { label: "Defragmenter", icon: "defragmenter", action: () => openDefragmenter() },
       ...(RUSTDOS_OK ? [{ label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") }] : []),
       { label: "Internet Explorer", icon: "ie", action: () => openBrowser() },
       { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
@@ -2114,6 +2116,7 @@ function showRun() {
       if (!q) return false;
       if (RUSTDOS_OK && ["command", "command.com", "rust-dos"].includes(q)) { launch("rustdos"); return; }
       if (q === "explorer") { openFolder(ROOT, { explore: true }); return; }
+      if (q === "defragmenter" || q === "defragmenter.exe") { openDefragmenter(); return; }
       if (q === "control") { openFolder(child(MYCOMP, { type: "control" })); return; }
       if (q === "msconfig" || q === "msconfig.exe") { showMsconfig(); return; }
       if (q === "mmsys.cpl" || q === "sounds") { showSounds(); return; }
@@ -3410,6 +3413,14 @@ function demo() {
   if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  // Defragmenter: a game under way (the same board each time), and one lost
+  if (d === "defrag" || d === "defraglost") {
+    const W = openDefragmenter(), g = $(".bs-grid", W.body), at = (i) => g.children[i];
+    at(40).click();
+    const bad = [...g.children].map((e, i) => i).filter((i) => W.badAt(i));
+    if (d === "defrag") bad.slice(0, 3).forEach((i) => at(i).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    else at(bad[0]).click();
+  }
   if (d === "columns") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "dos" })); store.set("view", "large");
     setTimeout(() => { const th = $$("table.details th")[1]; if (th) { const r = th.getBoundingClientRect(); th.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 10, clientY: r.bottom })); } }, 300); }
   if (d === "toprated") { store.set("view", "details"); openFolder(child(ROOT, { type: "top" })).toggleMax(); store.set("view", "large"); }

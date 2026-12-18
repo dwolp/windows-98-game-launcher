@@ -50,6 +50,8 @@ VIEWS = {
     "props":      ("props", 0.8, True),
     "toprated":   ("toprated", 1.5, True),
     "columns":    ("columns", 1.5, True),
+    "defrag":     ("defrag", 1.0, True),
+    "defraglost": ("defraglost", 1.0, True),
     "jukebox":    ("jukebox", 1.5, True),
     "miniplayer": ("miniplayer", 2.0, True),
     "shots":      ("shots", 1.5, True),
@@ -122,8 +124,9 @@ VIEWS = {
 
 def syntax_checks():
     out = []
-    r = subprocess.run(["node", "--check", str(ROOT / "web/app.js")], capture_output=True, text=True)
-    out.append(("app.js syntax", r.returncode == 0, r.stderr.strip()))
+    for js in ("app.js", "defragmenter.js"):
+        r = subprocess.run(["node", "--check", str(ROOT / "web" / js)], capture_output=True, text=True)
+        out.append((f"{js} syntax", r.returncode == 0, r.stderr.strip()))
     for py in ("tools/check.py", "tools/cdp.py"):
         try:
             compile((ROOT / py).read_text(encoding="utf-8"), py, "exec")

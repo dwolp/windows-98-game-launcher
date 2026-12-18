@@ -226,6 +226,40 @@ async function removeOwnGame(g) {
   await loadGames().then(() => refreshAll()).catch(() => {});
   [...WINS].find((w) => w.addRemove)?.refresh?.();
 }
+// Rename on a game you added. A CD game's id comes from its launcher's name, so what the page keeps
+// by id (favorites, desktop shortcuts and their places, a setup waited for) moves to the new id.
+// Resolves with Games Setup's info after the rename, or null.
+function renameOwnGame(id, name) {
+  return new Promise((resolve) => {
+    let res = null;
+    const W = dialog("Rename", `<div class="dlgbody">New name for ${esc(name)}:<input class="field nn" value="${esc(name)}" style="width:100%;box-sizing:border-box;margin-top:6px"></div>`,
+      [["OK", () => { go(); return false; }, true], ["Cancel"]], { w: 360 });
+    const prev = W.onClose; W.onClose = () => { prev?.(); resolve(res); };
+    const box = $(".nn", W.body);
+    setTimeout(() => { box.focus(); box.select(); }, 0);
+    async function go() {
+      const nn = box.value.trim();
+      if (!nn) return msgBox("Rename", "Give the game a name.", "warn");
+      if (nn === name) return W.close();
+      if (/[\\/:*?"<>|]/.test(nn)) return msgBox("Rename", 'A game\'s name can\'t have any of these characters:<br><br>\\ / : * ? " &lt; &gt; |', "warn");
+      const r = await setupCall("/api/renamegame", { id, name: nn });
+      if (!r) return;
+      if (r.id !== id) {
+        const swap = (a) => a.map((x) => (x === id ? r.id : x));
+        store.set("favorites", swap(store.get("favorites", [])));
+        store.set("shortcuts", swap(store.get("shortcuts", [])));
+        const pos = store.get("pos", {});
+        if (pos["g:" + id]) { pos["g:" + r.id] = pos["g:" + id]; delete pos["g:" + id]; store.set("pos", pos); }
+        const all = installs();
+        if (all[id]) { all[r.id] = { ...all[id], file: r.id.replace(/^own:/, ""), name: nn }; delete all[id]; saveInstalls(all); }
+      }
+      res = r;
+      await afterSetupChange();
+      [...WINS].find((w) => w.addRemove)?.refresh?.();
+      W.close();
+    }
+  });
+}
 // Several at once: one question, then a progress window as the folders go
 // Disk sizes of installed eXo games (Add/Remove Programs, Properties): each asked for once, a few at a time
 const SIZES = new Map(), SIZE_DONE = new Map(), SIZE_WAIT = [];
@@ -1065,7 +1099,7 @@ function itemMenu(it, opts) {
     { sep: true },
     { label: "Create &Shortcut", disabled: onDesk, action: () => addShortcut(g.id) },
     isExo(g) ? { label: "&Delete", disabled: true } : { label: "&Delete", action: () => removeOwnGame(g) },
-    { label: "Rena&me", disabled: true },
+    isExo(g) ? { label: "Rena&me", disabled: true } : { label: "Rena&me", action: () => renameOwnGame(g.id, g.t) },
     { sep: true },
     { label: "P&roperties", action: () => showProps(g) },
   ];
@@ -3427,16 +3461,17 @@ async function showGamesSetup(tab = 0) {
     };
   };
   const own = (p) => {
-    p.insertAdjacentHTML("beforeend", `<div class="msg" style="padding:0 0 10px">${img("gamesetup", 32)}<div class="t" style="padding-top:0">To add a game from its folder, with its CD images or the game installed already, click Add Game.</div></div>
+    p.insertAdjacentHTML("beforeend", `<div class="msg" style="padding:0 0 10px">${img("gamesetup", 32)}<div class="t" style="padding-top:0">To add a game from its CD image, or a game installed already, click Add Game.</div></div>
       <div class="setbtns" style="margin-top:0">${btnHtml("Add &Game...", "add")}</div><div class="etched"></div>
-      <div>The games you added. Pick one to set its program or remove it.</div>`);
+      <div>The games you added. Pick one to set its program, rename it or remove it.</div>`);
     const games = info.own;
     const list = pickList(p, games.map((o) => ({ icon: o.pc ? "exe:" + o.id : "cd", name: o.name,
       sub: o.pc ? "Runs on this PC's Windows: " + o.app : o.needsProgram ? "Needs its program: play it once to install it, then click Set Program." : "In Rust-DOS" })),
-      (i) => { $(".prog", p).disabled = !games[i].needsProgram; $(".rem", p).disabled = false; });
-    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("Set &Program...", "prog")}${btnHtml("&Remove", "rem")}</div>`);
-    $(".prog", p).disabled = $(".rem", p).disabled = true;
+      (i) => { $(".prog", p).disabled = !games[i].needsProgram; $(".rem", p).disabled = $(".ren", p).disabled = false; });
+    p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("Set &Program...", "prog")}${btnHtml("Rena&me...", "ren")}${btnHtml("&Remove", "rem")}</div>`);
+    $(".prog", p).disabled = $(".rem", p).disabled = $(".ren", p).disabled = true;
     $(".add", p).onclick = () => addGameWizard({}, (r) => redraw(r));
+    $(".ren", p).onclick = async () => { const o = games[list.sel]; const r = await renameOwnGame(o.id, o.name); if (r) redraw(r); };
     $(".prog", p).onclick = () => setProgramDialog(games[list.sel], (r) => redraw(r));
     $(".rem", p).onclick = async () => {
       const o = games[list.sel];
@@ -3859,7 +3894,7 @@ function helpBooks() {
         ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "Click <b>Install</b>, and follow the steps.")}
         ${go("addremove", "Add/Remove Programs")}
         <p>The first step asks what kind of game it is: an old game for Rust-DOS from its CD image, an old game installed already, or a Windows game for this PC. Old games are added one at a time; if a game has more CDs, pick the first, and the others in its folder come along. When you add a CD image, Rust-DOS can start the game's setup right away. When you close Rust-DOS after the setup, the desktop asks which program starts the game. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
-        <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to change or remove; or right-click one and click <b>Delete</b>.</p>` },
+        <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to rename, change or remove; or right-click one and click <b>Rename</b> or <b>Delete</b>.</p>` },
     ] },
     { book: "Removing Games", topics: [
       { id: "uninstall", t: "Uninstalling games", kw: ["uninstalling a game", "removing a game", "saves, keeping", "!save", "deleting a game"], html: `

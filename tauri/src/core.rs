@@ -2403,6 +2403,85 @@ fn remove_game(file: &str, gid: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Rename a game you added. A PC game: its name in settings.json (the id stays). A CD game: its
+/// launcher's file name (the name and id come from it) and the profile's name=, with its play times
+/// and the recently played list moved to the new id. Returns the game's id after the rename.
+fn rename_game(gid: &str, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the game a name.".into());
+    }
+    if gid.starts_with("pc:") {
+        let mut pcs: Vec<Value> = read_settings().get("pc").and_then(Value::as_array).cloned().unwrap_or_default();
+        let e = pcs.iter_mut().find(|x| format!("pc:{}", s(x, "id")) == gid).ok_or("There's no such PC game.")?;
+        e["t"] = json!(name);
+        write_settings(vec![("pc", Value::Array(pcs))]).map_err(|e| e.to_string())?;
+        reload_games();
+        return Ok(gid.to_string());
+    }
+    let g = games().get(gid).cloned().filter(|g| g.c == "own").ok_or("There's no such game.")?;
+    let bat = PathBuf::from(&g.app);
+    let new = bat.with_file_name(format!("{} (Rust-DOS).bat", safe_name(name)));
+    let same_file = name_of(&new).eq_ignore_ascii_case(&name_of(&bat));
+    if new.exists() && !same_file {
+        return Err(format!("There's a game named '{name}' already ({}).", name_of(&new)));
+    }
+    // the profile's name (Rust-DOS's window title); the launcher still starts the same profile
+    if let Some(conf) = own_profile(&g) {
+        if let Ok(text) = read_text(&conf) {
+            let mut done = false;
+            let out: Vec<String> = text
+                .split('\n')
+                .map(|l| {
+                    if !done && l.trim_start().to_lowercase().starts_with("name=") {
+                        done = true;
+                        format!("name={name}{}", if l.ends_with('\r') { "\r" } else { "" })
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .collect();
+            if done {
+                std::fs::write(&conf, out.join("\n")).map_err(|e| format!("Could not change {}: {e}", name_of(&conf)))?;
+            }
+        }
+    }
+    if same_file && name_of(&new) == name_of(&bat) {
+        reload_games();
+        return Ok(gid.to_string());
+    }
+    if same_file {
+        // only the case changes: Windows renames in two steps
+        let tmp = bat.with_extension("bat.rename");
+        std::fs::rename(&bat, &tmp).and_then(|_| std::fs::rename(&tmp, &new))
+    } else {
+        std::fs::rename(&bat, &new)
+    }
+    .map_err(|e| format!("Could not rename {}: {e}", name_of(&bat)))?;
+    let nid = format!("own:{}", name_of(&new));
+    {
+        let _lock = st().plays.lock().unwrap();
+        let mut all = read_plays();
+        if let Some(v) = all.as_object_mut().and_then(|o| o.remove(gid)) {
+            all[&nid] = v;
+            let tmp = plays_file().with_extension("json.tmp");
+            if std::fs::write(&tmp, serde_json::to_vec_pretty(&all).unwrap_or_default()).is_ok() {
+                let _ = std::fs::rename(&tmp, plays_file());
+            }
+        }
+    }
+    {
+        let _one = st().files.lock().unwrap();
+        let r: Vec<Value> = read_recent().as_array().cloned().unwrap_or_default();
+        if r.iter().any(|x| x.as_str() == Some(gid)) {
+            let r: Vec<Value> = r.into_iter().map(|x| if x.as_str() == Some(gid) { json!(nid) } else { x }).collect();
+            let _ = write_whole(&st().recent, &serde_json::to_vec(&r).unwrap_or_default());
+        }
+    }
+    reload_games();
+    Ok(nid)
+}
+
 // ------------------------------------------------------------- requests
 
 pub struct Resp {
@@ -2739,6 +2818,11 @@ fn post(r: &Req) -> Resp {
         "/api/programs" => Some(installed_programs(s(&data, "file")).map(|p| json!({"programs": p}))),
         "/api/setprogram" => Some(set_program(s(&data, "file"), s(&data, "program")).map(|_| setup_info())),
         "/api/removegame" => Some(remove_game(s(&data, "file"), &id).map(|_| setup_info())),
+        "/api/renamegame" => Some(rename_game(&id, s(&data, "name")).map(|nid| {
+            let mut v = setup_info();
+            v["id"] = json!(nid);
+            v
+        })),
         _ => None,
     };
     if let Some(res) = setup {

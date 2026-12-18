@@ -96,6 +96,13 @@ body:not(.booted) #taskbar { display: none; }
 .task img { flex: none; }
 #tray { height: 22px; padding: 0 6px 0 4px; display: flex; align-items: center; gap: 4px; flex: none;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+.mini { height: 22px; display: flex; align-items: center; gap: 2px; flex: none; padding: 0 3px 0 0; margin-right: 3px;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+.mini .grip { margin: 0 3px 0 2px; height: 18px; }
+.mpic16 { width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; flex: none; }
+.mpic16 img { max-width: 16px; max-height: 16px; image-rendering: auto; }
+.mname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px 0 2px; cursor: default; }
+.btn.minib { width: 20px; min-width: 0; height: 18px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; flex: none; }
 #clock { padding-left: 4px; }
 
 /* ------------------------------------------------------------ windows */

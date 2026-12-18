@@ -627,7 +627,7 @@ function openMediaPlayer(list, start, opts = {}) {
   const video = fileKind(list[0]) === "video";
   if (opts.music) MUSIC_WIN?.close();
   const W = createWindow({ title: "", icon: opts.music ? "jukebox" : "mplayerapp", w: video ? 720 : 420, h: video ? 520 : 360 });
-  if (opts.music) MUSIC_WIN = W;
+  if (opts.music) { MUSIC_WIN = W; miniPlayer(W); }
   W.body.innerHTML = `<div class="menubar" style="flex:none"></div>
     <div class="mpscreen ${video ? "" : "audio"}">${video ? "<video></video>" : `<audio></audio><span class="mpic">${img("audio")}</span><div class="mpname"></div>`}</div>
     ${video || list.length < 2 ? "" : `<div class="mplist sunken"></div>`}
@@ -640,6 +640,7 @@ function openMediaPlayer(list, start, opts = {}) {
     const cur = list[i];
     W.setTitle(`${cur.name} - ${opts.music ? "Game Music" : "Media Player"}`);
     m.src = cur.url || fileUrl(cur);
+    W.onTrack?.(cur);
     if (!video) {
       $(".mpname", W.body).textContent = cur.name;
       const ic = $(".mpic", W.body);
@@ -670,7 +671,8 @@ function openMediaPlayer(list, start, opts = {}) {
     if (!dragging && m.duration) seek.value = Math.round(m.currentTime / m.duration * 1000);
     $(".mptime", W.body).textContent = `${hms(m.currentTime)} / ${hms(m.duration)}`;
   };
-  W.onClose = () => { m.pause(); m.removeAttribute("src"); m.load(); if (MUSIC_WIN === W) MUSIC_WIN = null; };
+  m.onplay = m.onpause = () => W.onPlaying?.(!m.paused);
+  W.onClose = () => { m.pause(); m.removeAttribute("src"); m.load(); if (MUSIC_WIN === W) MUSIC_WIN = null; W.mini?.remove(); };
   // Shuffle: the list in a new order, from its first
   const reshuffle = () => {
     for (let j = list.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [list[j], list[k]] = [list[k], list[j]]; }
@@ -682,6 +684,45 @@ function openMediaPlayer(list, start, opts = {}) {
       ...(opts.shuffle && list.length > 1 ? [{ sep: true }, { label: "S&huffle", action: reshuffle }] : [])],
     Help: () => [{ label: "&About Media Player", action: showAbout }] });
   load();
+}
+// Game Music's mini player: while its window is minimized, a strip on the taskbar beside the clock with the
+// game's box art and name (a click on them brings the window back), Previous, Play/Pause and Next
+function miniPlayer(W) {
+  const mini = el("div", "mini", `<div class="grip"></div><span class="mpic16"></span><span class="mname"></span>
+    <button class="btn minib mpv" data-tip="Previous"><span>\u23ee</span></button><button class="btn minib mpp" data-tip="Pause"><span>\u2759\u2759</span></button>
+    <button class="btn minib mnx" data-tip="Next"><span>\u23ed</span></button><button class="btn minib mup" data-tip="Restore"><span>\u25ad</span></button>`);
+  mini.style.display = "none";
+  mini.onmousedown = (e) => e.stopPropagation();
+  $("#tray").before(mini);
+  W.mini = mini;
+  const click = (sel) => $(sel, W.body)?.click();
+  const back = () => { mini.style.display = "none"; W.task.style.display = ""; };
+  const restore = () => { back(); W.restore(); };
+  $(".mpv", mini).onclick = () => click(".pr");
+  $(".mnx", mini).onclick = () => click(".nx");
+  $(".mpp", mini).onclick = () => { const a = $("audio", W.body); if (a.paused) click(".pl"); else click(".pa"); };
+  $(".mup", mini).onclick = restore;
+  $(".mname", mini).onclick = restore;
+  $(".mpic16", mini).onclick = restore;
+  W.onTrack = (cur) => {
+    $(".mname", mini).textContent = cur.name;
+    $(".mname", mini).dataset.tip = cur.name;
+    const ic = $(".mpic16", mini);
+    if (cur.g) {
+      const a = new Image();
+      a.alt = ""; a.onerror = () => { ic.innerHTML = img("jukebox", 16); };
+      a.src = `/img?id=${encodeURIComponent(cur.g.id)}&s=192`;
+      ic.replaceChildren(a);
+    } else ic.innerHTML = img("jukebox", 16);
+  };
+  W.onPlaying = (on) => {
+    const b = $(".mpp", mini);
+    b.firstElementChild.textContent = on ? "\u2759\u2759" : "\u25b6";
+    b.dataset.tip = on ? "Pause" : "Play";
+  };
+  const min = W.minimize, act = W.activate;
+  W.minimize = () => { min(); W.task.style.display = "none"; mini.style.display = ""; };
+  W.activate = () => { if (mini.style.display !== "none") back(); act(); };
 }
 // eXo's theme music for games: one game's (its menu), or a shuffled playlist (Start > Programs > Game Music)
 const musicItem = (g) => ({ name: g.t + (g.y && !g.t.endsWith(`(${g.y})`) ? ` (${g.y})` : ""), ext: "mp3", url: `/music?id=${encodeURIComponent(g.id)}`, g });
@@ -3301,6 +3342,7 @@ function demo() {
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
   if (d === "jukebox") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); }
+  if (d === "miniplayer") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) { openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); setTimeout(() => MUSIC_WIN?.minimize(), 300); } }
   if (d === "shots") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab").find((t) => t.textContent === "Screenshots")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 0); }
   if (d === "display") showDisplay();
   if (d === "msconfig") showMsconfig();

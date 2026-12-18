@@ -1,15 +1,15 @@
 # Windows 98 Game Launcher
 
-A Windows 98 style desktop for playing old games. You can currently add three eXo
-collections (eXoDOS, eXoWin3x and eXoWin9x) and also add old games that run in Rust-Dos or modern games that run normally. All the games can be browsed in folders, menus and windows that look and sound almost like Windows 98.
+A vibe coded Windows 98 style desktop for playing old games. You can currently add three eXo
+collections (eXoDOS, eXoWin3x and eXoWin9x) and also add old games that run in Rust-Dos or modern games that run normally. All the games can be launched from the start menu or you can browse through them in a Windows Explorer like file manager that look and sound almost like Windows 98. eXo-games can easily be installed or uninstalled in the file manager. Oh and there's also a web browser that can only access the way back machine.
 
 eXo's games start the way eXo starts them. Or if you point it to your [Rust-DOS](https://github.com/dividebysandwich/rust-dos)-folder
-they can play in Rust-DOS instead. You can easily switch between launching in Rust-Dos or eXo's way.
+they can play in Rust-DOS instead. How neat! You can easily switch between launching in Rust-Dos or eXo's way either on a game by basis or change the whole collection at once. 
 
 
 ## Features
 
-- **Windows 98 desktop:** a Start menu, taskbar and folders that look and sound like the real thing, with an optional full-screen mode.
+- **Windows 98 desktop:** a Start menu, taskbar and folders that look and sound like the real thing, with an optional full-screen mode for ultimate immersion. 
 - **eXo collections:** over 10,000 games to browse, install, uninstall and play, either eXo's way or in Rust-DOS.
 - **Your own old games:** add them from a CD image, a real CD or an installed folder, and they play in Rust-DOS.
 - **Your PC games:** newer Windows games you've installed, started from the same desktop.
@@ -19,7 +19,7 @@ they can play in Rust-DOS instead. You can easily switch between launching in Ru
 
 ## How to use
 
-- Build the zip yourself or download it from the releases page. Unzip and save the folder anywhere, then run Windows 98 Game Launcher.exe.
+- Build the zip yourself or download it from the releases page. Unzip and save the folder anywhere, then run Windows 98 Game Launcher.exe. Press F11 to go full screen.
 - On first launch it asks you to point to your Rus-Dos installation as well as any eXo collections you might have.
 - Contact me in the discussions if you need any assistance. Enjoy!
 

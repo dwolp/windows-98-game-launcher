@@ -4,7 +4,7 @@ A vibe coded Windows 98 style desktop for playing old games. You can currently a
 collections (eXoDOS, eXoWin3x and eXoWin9x) and also add old games that run in Rust-Dos or modern games that run normally. All the games can be launched from the start menu or you can browse through them in a Windows Explorer like file manager that look and sound almost like Windows 98. eXo-games can easily be installed or uninstalled in the file manager. Oh and there's also a web browser that can only access the way back machine.
 
 eXo's games start the way eXo starts them. Or if you point it to your [Rust-DOS](https://github.com/dividebysandwich/rust-dos)-folder
-they can play in Rust-DOS instead. How neat! You can easily switch between launching in Rust-Dos or eXo's way either on a game by basis or change the whole collection at once. 
+they can play in Rust-DOS instead. How neat! You can easily switch between launching in Rust-Dos or eXo's way either on a game by game basis or change the whole collection at once. 
 
 
 ## Features

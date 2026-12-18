@@ -3894,7 +3894,7 @@ function helpBooks() {
         <p><b>To add a game</b></p>
         ${steps("Open Control Panel, and then double-click <b>Add/Remove Programs</b>.", "Click <b>Install</b>, and follow the steps.")}
         ${go("addremove", "Add/Remove Programs")}
-        <p>The first step asks what kind of game it is: an old game for Rust-DOS from its CD image (a file, or the real CD in this PC's drive: copy-protected games may need the real one), an old game installed already, or a Windows game for this PC. Old games are added one at a time; if a game has more CDs, pick the first, and the others in its folder come along. When you add a CD image, Rust-DOS can start the game's setup right away. When you close Rust-DOS after the setup, the desktop asks which program starts the game. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
+        <p>The first step asks what kind of game it is: an old game for Rust-DOS from its CD image (a file, or the CD in this PC's drive), an old game installed already, or a Windows game for this PC. Old games are added one at a time; if a game has more CDs, pick the first, and the others in its folder come along. A copy-protected disc (SafeDisc, SecuROM) passes its check only from a full image of the disc, with every sector as it is (a BIN and CUE from redumper or disc-archiver): not from an ISO, nor from the disc in this PC's drive. Rust-DOS's copy-protection.md says how to make one. When you add a CD image, Rust-DOS can start the game's setup right away. When you close Rust-DOS after the setup, the desktop asks which program starts the game. For Windows games, tick <b>It's a folder of several games</b> to add the game in each of its subfolders at once.</p>
         <p>Games played in ${rd ? "Rust-DOS" : "an emulator"} go in <b>CD Games</b>; Windows games go in <b>PC Games</b>. Games Setup's <b>Your Games</b> tab lists them, to rename, change or remove; or right-click one and click <b>Rename</b> or <b>Delete</b>.</p>` },
     ] },
     { book: "Removing Games", topics: [
@@ -4235,7 +4235,7 @@ function addGameWizard(prefill = {}, done) {
           <div style="margin-top:3px">If the game has more CDs, pick the first: the others in the same folder come along.</div></div>
         <label class="wizopt" style="margin-top:10px"><input type="radio" name="src" value="drive" ${st.src === "drive" ? "checked" : ""} ${drv ? "" : "disabled"}><b>The CD in this PC's drive</b></label>
         <div style="margin:2px 0 0 20px">${drv ? `<select class="field drv" style="width:100%">${st.drives.map((x) => `<option value="${esc(x.path)}" ${x.path === st.drive ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-          <div style="margin-top:3px">The real disc: copy-protected games may need it. Keep it in the drive when you play.</div>` : "This PC has no CD drive."}</div>`;
+          <div style="margin-top:3px">Keep it in the drive when you play. A copy-protected disc (SafeDisc, SecuROM) doesn't pass from the drive: it needs a full image of the disc.</div>` : "This PC has no CD drive."}</div>`;
       const pick = (v) => { st.src = v; $(".dir", pg).disabled = $(".br", pg).disabled = v !== "file"; if ($(".drv", pg)) $(".drv", pg).disabled = v !== "drive"; };
       $$("input[name=src]", pg).forEach((r) => { r.onchange = () => pick(r.value); });
       $(".br", pg).onclick = async () => { const p = await browseFolder("Pick the game's CD image.", st.disc, DISC_EXTS); if (p) { st.disc = p; $(".dir", pg).value = p; } };

@@ -2464,6 +2464,11 @@ fn set_program(file: &str, rel: &str) -> Result<(), String> {
         })
         .cloned()
         .unwrap_or_else(|| "SETUP.EXE".into());
+    // make-config runs a batch file with CALL (CALL INSTALL.BAT): the installer is the file itself
+    let setup = match setup.get(..5) {
+        Some(c) if c.eq_ignore_ascii_case("CALL ") => setup[5..].trim().to_string(),
+        _ => setup,
+    };
     let installer = format!("{drive}{}\\{setup}", folder.trim_end_matches('\\'));
     let rest = if body.is_some() { &tail_[end..] } else { "" };
     let mut new = format!("{}[launch]\ngame=C:\\{}\ninstaller={installer}\n", &text[..i], rel.replace('/', "\\"));

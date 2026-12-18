@@ -722,15 +722,23 @@ function miniPlayer(W) {
   };
   const min = W.minimize, act = W.activate;
   W.minimize = () => { min(); W.task.style.display = "none"; mini.style.display = ""; };
+  // to the mini player at once, without the window flying to the taskbar (a folder's Theme Music link)
+  W.toMini = () => {
+    W.el.classList.add("min"); W.el.classList.remove("active"); W.task.classList.remove("pressed");
+    W.task.style.display = "none"; mini.style.display = "";
+    topWindow()?.activate();
+  };
   W.activate = () => { if (mini.style.display !== "none") back(); act(); };
 }
 // eXo's theme music for games: one game's (its menu), or a shuffled playlist (Start > Programs > Game Music)
 const musicItem = (g) => ({ name: g.t + (g.y && !g.t.endsWith(`(${g.y})`) ? ` (${g.y})` : ""), ext: "mp3", url: `/music?id=${encodeURIComponent(g.id)}`, g });
-function playMusic(games, shuffle) {
+// mini: straight to the taskbar's mini player, the window not shown
+function playMusic(games, shuffle, mini) {
   const list = games.map(musicItem);
   if (!list.length) return;
   if (shuffle) for (let j = list.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [list[j], list[k]] = [list[k], list[j]]; }
   openMediaPlayer(list, 0, { music: true, shuffle });
+  if (mini) MUSIC_WIN?.toMini();
 }
 function musicMenu() {
   const all = ALL.filter((g) => g.mu), inst = all.filter((g) => g.i), fav = all.filter((g) => isFav(g.id));
@@ -1478,11 +1486,13 @@ function openFolder(node, { explore = false } = {}) {
   const describe = (it) => {
     const n = st.node;
     let h = `${img(nodeIcon(n))}<h1>${esc(nodeName(n))}</h1><div class="wvline"></div>`;
-    // a game's links, as Windows 98's web view folders had: Play (Install when it isn't), Properties
-    const links = (g) => `<div class="wvlinks"><a class="wvplay" href="#">${g.i || !isExo(g) ? "Play" : "Install"}</a><a class="wvprops" href="#">Properties</a></div>`;
-    const linked = (g) => { if (!g) return; const p = $(".wvplay", wv), q = $(".wvprops", wv);
+    // a game's links, as Windows 98's web view folders had: Play (Install when it isn't), Properties, and
+    // Theme Music when eXo has it (it plays in the taskbar's mini player)
+    const links = (g) => `<div class="wvlinks"><a class="wvplay" href="#">${g.i || !isExo(g) ? "Play" : "Install"}</a><a class="wvprops" href="#">Properties</a>${g.mu ? '<a class="wvmusic" href="#">Theme Music</a>' : ""}</div>`;
+    const linked = (g) => { if (!g) return; const p = $(".wvplay", wv), q = $(".wvprops", wv), mu = $(".wvmusic", wv);
       if (p) p.onclick = (e) => { e.preventDefault(); openGame(g); };
-      if (q) q.onclick = (e) => { e.preventDefault(); showProps(g); }; };
+      if (q) q.onclick = (e) => { e.preventDefault(); showProps(g); };
+      if (mu) mu.onclick = (e) => { e.preventDefault(); playMusic([g], false, true); }; };
     if (!it && n.type === "game") {
       const g = n.g;
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${links(g)}`;

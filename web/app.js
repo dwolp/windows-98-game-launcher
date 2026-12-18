@@ -3169,7 +3169,7 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     let last = Date.now();
     // after eXo's setup (install, uninstall) the app calls this
     window.onPlayFailed = (text) => { STARTED.clear(); msgBox("Rust-DOS", esc(text), "warn"); };
-    window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => { refreshAll(); [...WINS].find((w) => w.addRemove)?.refresh?.(); }); };
+    window.onGamesChanged = () => { last = Date.now(); EXTRAS.clear(); loadGames().then(() => { refreshAll(); [...WINS].find((w) => w.addRemove)?.refresh?.(); checkInstalls(); }); };
     // back from a game: the games and play times again (always while a setup is waited for: checkInstalls)
     addEventListener("focus", () => {
       if (Date.now() - last > 5000 || Object.keys(installs()).length) {

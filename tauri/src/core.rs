@@ -1105,6 +1105,12 @@ fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
         }
         if let (Some(id), Some(t)) = (id, began) {
             record_play(&id, t.elapsed().as_secs());
+            // the page re-reads the games and play times now: its focus re-read can come before this
+            // write (Windows gives the desktop the focus as the emulator's window closes), and a
+            // game's setup waited for (checkInstalls) is seen by its play count
+            if let Some(ui) = st().ui.get() {
+                ui(Ui::GamesChanged);
+            }
         }
         if st().watchers.fetch_sub(1, Ordering::SeqCst) == 1 {
             win::bring_back(my_window()); // the page re-reads the games (and the play times) when it gets focus

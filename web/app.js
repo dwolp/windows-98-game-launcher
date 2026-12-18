@@ -738,6 +738,7 @@ function playMusic(games, shuffle, mini) {
   if (!list.length) return;
   if (shuffle) for (let j = list.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [list[j], list[k]] = [list[k], list[j]]; }
   openMediaPlayer(list, 0, { music: true, shuffle });
+  if (MUSIC_WIN && list.length === 1) MUSIC_WIN.gid = games[0].id;   // one game's theme (a folder's Music link stops it)
   if (mini) MUSIC_WIN?.toMini();
 }
 function musicMenu() {
@@ -1487,12 +1488,17 @@ function openFolder(node, { explore = false } = {}) {
     const n = st.node;
     let h = `${img(nodeIcon(n))}<h1>${esc(nodeName(n))}</h1><div class="wvline"></div>`;
     // a game's links, as Windows 98's web view folders had: Play (Install when it isn't), Properties, and
-    // Theme Music when eXo has it (it plays in the taskbar's mini player)
-    const links = (g) => `<div class="wvlinks"><a class="wvplay" href="#">${g.i || !isExo(g) ? "Play" : "Install"}</a><a class="wvprops" href="#">Properties</a>${g.mu ? '<a class="wvmusic" href="#">Theme Music</a>' : ""}</div>`;
+    // Music when eXo has the game's theme (it plays in the taskbar's mini player; a click again stops it)
+    const musicOn = (g) => MUSIC_WIN?.gid === g.id;
+    const musicLink = (mu, g) => { mu.textContent = "Music"; mu.dataset.tip = musicOn(g) ? "Stop the theme music" : "Play the theme music"; };
+    const links = (g) => `<div class="wvlinks"><a class="wvplay" href="#">${g.i || !isExo(g) ? "Play" : "Install"}</a><a class="wvprops" href="#">Properties</a>${g.mu ? '<a class="wvmusic" href="#"></a>' : ""}</div>`;
     const linked = (g) => { if (!g) return; const p = $(".wvplay", wv), q = $(".wvprops", wv), mu = $(".wvmusic", wv);
       if (p) p.onclick = (e) => { e.preventDefault(); openGame(g); };
       if (q) q.onclick = (e) => { e.preventDefault(); showProps(g); };
-      if (mu) mu.onclick = (e) => { e.preventDefault(); playMusic([g], false, true); }; };
+      if (mu) {
+        musicLink(mu, g);
+        mu.onclick = (e) => { e.preventDefault(); if (musicOn(g)) MUSIC_WIN.close(); else playMusic([g], false, true); musicLink(mu, g); };
+      } };
     if (!it && n.type === "game") {
       const g = n.g;
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${links(g)}`;

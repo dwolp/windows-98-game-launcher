@@ -144,6 +144,7 @@ fn main() {
         serve(port);
         return;
     }
+    core::taskbar_restore(); // hidden by a desktop that ended while an install script ran (core: taskbar_away)
     // full screen when asked (the .bat's "fullscreen"), or when it was left full screen last time
     let fullscreen = has("--fullscreen") || core::read_settings().get("fullscreen").and_then(|v| v.as_bool()).unwrap_or(false);
     core::st().full.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
@@ -284,6 +285,7 @@ fn main() {
         .expect("error while starting Windows 98 Game Launcher")
         .run(move |_app, event| {
             if let tauri::RunEvent::Exit = event {
+                core::taskbar_restore();
                 if remember {
                     if let Some(p) = *place_at_exit.lock().unwrap() {
                         save_place(&p);

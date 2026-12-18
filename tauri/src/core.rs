@@ -1154,6 +1154,43 @@ fn setup_bat(g: &Game) -> Option<PathBuf> {
 }
 
 /// Run a .bat in a console of its own, the desktop minimized meanwhile.
+// ------------------------------- Windows' taskbar, hidden while a console runs over the full screen
+// A console window (an install script) over the desktop in full screen brings Windows' taskbar up over
+// it. It is hidden meanwhile, and shown again when the last such console closes. The marker file says
+// it is hidden, so a desktop that ended without showing it (closed or crashed) shows it at its next start.
+static TASKBAR_HIDERS: AtomicUsize = AtomicUsize::new(0);
+
+fn taskbar_marker() -> PathBuf {
+    st().home.join("taskbar-hidden")
+}
+
+/// While a console runs: hidden, when the desktop is in full screen. Returns whether it hid it (then call taskbar_back).
+fn taskbar_away() -> bool {
+    if !st().full.load(Ordering::Relaxed) || st().readonly {
+        return false;
+    }
+    if TASKBAR_HIDERS.fetch_add(1, Ordering::SeqCst) == 0 {
+        let _ = std::fs::write(taskbar_marker(), b"");
+        win::taskbar(false);
+    }
+    true
+}
+
+fn taskbar_back() {
+    if TASKBAR_HIDERS.fetch_sub(1, Ordering::SeqCst) == 1 {
+        win::taskbar(true);
+        let _ = std::fs::remove_file(taskbar_marker());
+    }
+}
+
+/// At the start, and at the end: the taskbar shown again if this desktop hid it.
+pub fn taskbar_restore() {
+    if TASKBAR_HIDERS.swap(0, Ordering::SeqCst) > 0 || taskbar_marker().exists() {
+        win::taskbar(true);
+        let _ = std::fs::remove_file(taskbar_marker());
+    }
+}
+
 fn run_setup(bat: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     // .\name in its own folder, in cmd's doubled quotes (they keep spaces and ( ) intact)
@@ -1165,8 +1202,12 @@ fn run_setup(bat: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not start '{}': {e}", name_of(bat)))?;
     let h = my_window();
     win::minimize(h);
+    let hid = taskbar_away();
     std::thread::spawn(move || {
         let _ = child.wait();
+        if hid {
+            taskbar_back();
+        }
         win::bring_back(my_window());
         if let Some(ui) = st().ui.get() {
             ui(Ui::GamesChanged); // not only on focus: that re-read is skipped within 5 s of the last one

@@ -81,6 +81,7 @@ extern "system" {
     fn IsWindowVisible(hwnd: Handle) -> i32;
     fn GetWindow(hwnd: Handle, cmd: u32) -> Handle;
     fn AllowSetForegroundWindow(pid: u32) -> i32;
+    fn GetClassNameW(hwnd: Handle, name: *mut u16, max: i32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -290,6 +291,21 @@ pub fn bring_back(hwnd: isize) {
         keybd_event(0x12, 0, 2, 0);
         SetForegroundWindow(hwnd);
     }
+}
+
+/// Hide or show Windows' taskbar, on every screen (Shell_TrayWnd, Shell_SecondaryTrayWnd): hidden while
+/// a console runs over the desktop in full screen, which otherwise brings the taskbar up over it.
+pub fn taskbar(show: bool) {
+    extern "system" fn each(h: Handle, l: isize) -> i32 {
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) };
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if class == "Shell_TrayWnd" || class == "Shell_SecondaryTrayWnd" {
+            unsafe { ShowWindow(h, if l != 0 { 5 } else { 0 }) }; // SW_SHOW / SW_HIDE
+        }
+        1
+    }
+    unsafe { EnumWindows(each, show as isize) };
 }
 
 pub fn today() -> String {

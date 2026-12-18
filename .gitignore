@@ -16,3 +16,4 @@ Windows 98 SE.exe
 kit/*
 !kit/kit.ps1
 !kit/defaults/
+taskbar-hidden

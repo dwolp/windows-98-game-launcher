@@ -2188,6 +2188,7 @@ fn add_game(data: &Value) -> Result<Value, String> {
         args.push("--offline".into());
     }
     let mut prog_kind = "";
+    let mut cd_win = ""; // the kind of the setup on a CD in a drive, which make-config can't look at
     let rel = s(data, "program").to_string();
     if mode == "installed" {
         let prog = program_in(&d, &rel).ok_or("Pick the game's program.")?;
@@ -2209,7 +2210,12 @@ fn add_game(data: &Value) -> Result<Value, String> {
             if std::fs::read_dir(&root).is_err() {
                 return Err(format!("There's no CD in {root}."));
             }
-            args.extend(["--disc".into(), root.clone(), "--installer".into(), cd_setup(Path::new(&root))?]);
+            let setup = cd_setup(Path::new(&root))?;
+            cd_win = program_in(Path::new(&root), &setup[3..]).map(|p| program_kind(&p)).unwrap_or("");
+            if cd_win == "modern" {
+                return Err(format!("{} on the CD is for a newer Windows than Windows 98, so it can't start in Rust-DOS.", &setup[3..]));
+            }
+            args.extend(["--disc".into(), root.clone(), "--installer".into(), setup]);
         }
         // one game's discs from a folder of several games' CD images (all of them when not given)
         for x in data.get("discs").and_then(Value::as_array).into_iter().flatten() {
@@ -2261,6 +2267,16 @@ fn add_game(data: &Value) -> Result<Value, String> {
         if !EMU_SECTION.is_match(&text) {
             text.push_str("\n[emulator]\nmachine=svga_voodoo3\ncpu=pentium_ii\nmemsize=128\nwin32_version=98se\n");
         }
+        write_text(&conf, &text).map_err(|e| e.to_string())?;
+    }
+    if cd_win == "win" && !EMU_SECTION.is_match(&text) && !HAS_WINDOWS.is_match(&text) {
+        // The setup on a CD in a drive is a Windows program: what make-config gives a CD image's Windows
+        // setup (it looks in images, not in drives), so Rust-DOS starts Windows 98, not DOS
+        let block = "[emulator]\nmachine=svga_voodoo3\ncpu=pentium_ii\nmemsize=128\ncycles=auto\nwin32=true\nwin32_version=98se\n\n";
+        text = match text.find("\n[drives]") {
+            Some(i) => format!("{}{block}{}", &text[..=i], &text[i + 1..]),
+            None => format!("{text}\n{block}"),
+        };
         write_text(&conf, &text).map_err(|e| e.to_string())?;
     }
     let _ = set_conf_exit(&conf, close_on_exit());

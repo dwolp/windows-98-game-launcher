@@ -106,6 +106,7 @@ VIEWS = {
     "addkind":    ("addkind", 1.0, True),
     "addcd":      ("addcd", 1.8, True),
     "browsecd":   ("browsecd", 1.8, True),
+    "adddrive":   ("adddrive", 1.8, True),
     "browser":    ("browser", 1.5, True),
     "iefavs":     ("iefavs", 1.5, True),
     "pipes":      ("pipes", 1.5, False),

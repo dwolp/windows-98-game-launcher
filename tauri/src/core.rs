@@ -2142,6 +2142,25 @@ fn program_in(d: &Path, rel: &str) -> Option<PathBuf> {
     (prog.is_file() && is_below(&prog, &resolve(d))).then_some(prog)
 }
 
+/// The setup program on a CD in a drive, as D: sees it: the one AUTORUN.INF opens, else SETUP.EXE.
+fn cd_setup(root: &Path) -> Result<String, String> {
+    let find = |rel: &str| program_in(root, rel).map(|_| format!("D:\\{}", rel.trim_start_matches('\\').to_uppercase()));
+    let inf = std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).find(|p| name_of(p).eq_ignore_ascii_case("autorun.inf"));
+    if let Some(text) = inf.and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()) {
+        for line in text.lines() {
+            let l = line.trim();
+            if l.len() > 5 && l[..5].eq_ignore_ascii_case("open=") {
+                let v = l[5..].trim();
+                let prog = if let Some(q) = v.strip_prefix('"') { q.split('"').next().unwrap_or("") } else { v.split_whitespace().next().unwrap_or("") };
+                if let Some(p) = find(prog) {
+                    return Ok(p);
+                }
+            }
+        }
+    }
+    find("SETUP.EXE").ok_or_else(|| format!("There's no setup program on the CD in {}: no AUTORUN.INF, and no SETUP.EXE.", pstr(root)))
+}
+
 fn add_game(data: &Value) -> Result<Value, String> {
     let d = PathBuf::from(pjoin(s(data, "dir"), ""));
     let name = s(data, "name").trim().to_string();
@@ -2179,6 +2198,19 @@ fn add_game(data: &Value) -> Result<Value, String> {
         args.extend(["--installed".into(), pstr(&d), "--program".into(), pstr(&prog), "--game-program".into(), format!("C:\\{}", rel.replace('/', "\\"))]);
     } else {
         args.extend(["--installed".into(), pstr(&library.join(safe_name(&name)).join("C"))]); // the install goes to the library
+        // the CD in one of this PC's drives (dir is its root): D: is the drive itself, and as make-config
+        // can't look in a drive, the desktop finds the setup as make-config would (AUTORUN.INF's open=, else SETUP.EXE)
+        let drive = s(data, "drive");
+        if !drive.is_empty() {
+            let root = format!("{}:\\", drive.trim_end_matches(['\\', ':']));
+            if !win::drives().iter().any(|(r, cd, _)| *cd && r.eq_ignore_ascii_case(&root)) {
+                return Err(format!("{root} isn't a CD drive."));
+            }
+            if std::fs::read_dir(&root).is_err() {
+                return Err(format!("There's no CD in {root}."));
+            }
+            args.extend(["--disc".into(), root.clone(), "--installer".into(), cd_setup(Path::new(&root))?]);
+        }
         // one game's discs from a folder of several games' CD images (all of them when not given)
         for x in data.get("discs").and_then(Value::as_array).into_iter().flatten() {
             let f = program_in(&d, x.as_str().unwrap_or("")).ok_or("One of the CD images isn't in the folder.")?;

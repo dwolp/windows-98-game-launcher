@@ -92,7 +92,7 @@ const cmpN = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk; APPLYING = !!data.applying;
+  ALL = data.games; ratingMean = 0; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk; APPLYING = !!data.applying;
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -118,8 +118,19 @@ function setFavs(ids, on) {
 const favGames = () => favIds().map((id) => BY_ID[id]).filter(Boolean).sort((a, b) => cmp(a.t, b.t));
 
 // Play time: what the desktop measured for the games started from it (plays.json)
-const PLAY_KEYS = ["ps", "pn", "pl"];
-const playVal = (g, k) => { const p = PLAYS[g.id]; return k === "ps" ? p?.secs || 0 : k === "pn" ? p?.n || 0 : p?.last || ""; };
+const PLAY_KEYS = ["ps", "pn", "pl", "rt"];   // sorted most first (rt: Top Rated's rating)
+const playVal = (g, k) => { if (k === "rt") return ratingScore(g); const p = PLAYS[g.id]; return k === "ps" ? p?.secs || 0 : k === "pn" ? p?.n || 0 : p?.last || ""; };
+// Top Rated: eXo's community ratings, a game with few votes drawn toward the average of all (so one 5-star
+// vote doesn't beat DOOM's 147 votes); the 250 best
+const TOP_N = 250, RATING_PULL = 5;
+let ratingMean = 0;
+const ratingScore = (g) => (g.sv ? (g.sv * g.sr + RATING_PULL * ratingMean) / (g.sv + RATING_PULL) : 0);
+const topRated = () => {
+  const rated = ALL.filter((g) => g.sv);
+  if (!ratingMean) { const v = rated.reduce((a, g) => a + g.sv, 0); ratingMean = v ? rated.reduce((a, g) => a + g.sv * g.sr, 0) / v : 0; }
+  return rated.sort((a, b) => ratingScore(b) - ratingScore(a)).slice(0, TOP_N);
+};
+const ratingText = (g) => (g.sv ? `${g.sr.toFixed(1)} of 5 (${g.sv} vote${g.sv === 1 ? "" : "s"})` : "");
 function fmtTime(secs) {
   if (secs < 60) return "Less than a minute";
   const m = Math.round(secs / 60), h = Math.floor(m / 60);
@@ -388,6 +399,7 @@ function nodeName(n) {
     case "recent": return "Recently Played";
     case "favorites": return "Favorites";
     case "played": return "Most Played";
+    case "top": return "Top Rated";
     case "bin": return "Recycle Bin";
     case "control": return "Control Panel";
     case "game": return n.g.t;
@@ -426,6 +438,7 @@ function folderItems(n) {
         { kind: "folder", node: child(ROOT, { type: "all" }) },
         { kind: "folder", node: child(ROOT, { type: "favorites" }) },
         { kind: "folder", node: child(ROOT, { type: "played" }) },
+        ...(ALL.some((g) => g.sv) ? [{ kind: "folder", node: child(ROOT, { type: "top" }) }] : []),
         { kind: "folder", node: child(ROOT, { type: "recent" }) },
         ...Object.keys(BY).map((by) => ({ kind: "folder", node: child(ROOT, { type: "by", by }) }))];
     case "mycomputer":
@@ -435,6 +448,7 @@ function folderItems(n) {
     case "recent": return RECENT.map((id) => BY_ID[id]).filter((g) => g && (showAll || g.i)).map((g) => ({ kind: "game", g }));
     case "favorites": return favGames().map((g) => ({ kind: "game", g }));
     case "played": return playedGames().map((g) => ({ kind: "game", g }));
+    case "top": return topRated().map((g) => ({ kind: "game", g }));
     case "bin": return store.get("bin", []).map((id) => BY_ID[id]).filter(Boolean).map((g) => ({ kind: "game", g, binned: true }));
     case "control": return [{ kind: "applet", name: "Add/Remove Programs", icon: "addremove", open: () => showAddRemove(),
       desc: "Removes eXo games you've installed, or installs a game of your own." },
@@ -809,6 +823,7 @@ function renderItems(container, items, view, opts) {
       if (k === "ps") return `<td>${g && PLAYS[g.id] ? esc(fmtTime(PLAYS[g.id].secs)) : ""}</td>`;
       if (k === "pn") return `<td style="text-align:right">${g && PLAYS[g.id] ? PLAYS[g.id].n : ""}</td>`;
       if (k === "pl") return `<td>${g && PLAYS[g.id] ? esc(PLAYS[g.id].last) : ""}</td>`;
+      if (k === "rt") return `<td>${g ? esc(ratingText(g)) : ""}</td>`;
       return `<td>${g ? esc(g[k]) : ""}</td>`;
     };
     tr.innerHTML = cols.map(([k]) => cell(k)).join("");
@@ -1477,8 +1492,10 @@ function openFolder(node, { explore = false } = {}) {
   const loadPrefs = () => {
     const p = store.get("folderprefs", {})[prefKey(st.node)];
     st.view = p?.view || st.view || store.get("view", "large");   // the first time: as the folder you came from
-    if (p?.sort && (!PLAY_KEYS.includes(p.sort) || st.node.type === "played")) { st.sort = p.sort; st.desc = !!p.desc; }
+    const own = (k) => (k === "rt" ? st.node.type === "top" : st.node.type === "played");   // a folder's own sorts
+    if (p?.sort && (!PLAY_KEYS.includes(p.sort) || own(p.sort))) { st.sort = p.sort; st.desc = !!p.desc; }
     else if (st.node.type === "played") { st.sort = "ps"; st.desc = true; }   // Most Played: the most played first
+    else if (st.node.type === "top") { st.sort = "rt"; st.desc = true; }      // Top Rated: the best first
     else { st.sort = "t"; st.desc = false; }
     if (!p) savePrefs();   // a folder keeps the view it first opened in, whatever is picked in another later
   };
@@ -1712,6 +1729,7 @@ function openFolder(node, { explore = false } = {}) {
       columns: st.node.type === "extras" || st.node.type === "game" ? [["t", "Name", 300], ["size", "Size", 80], ["type", "Type", 150]]
         : st.node.type === "group" || st.node.type === "all" ? [["t", "Name", 280], ["in", "In Folder", 150], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["g", "Genre", 150]]
         : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
+        : st.node.type === "top" ? [["t", "Name", 280], ["rt", "Rating", 140], ["y", "Year", 54], ["g", "Genre", 130], ["d", "Developer", 170], ["type", "Type", 130]]
         : undefined,
       onOpen: (it) => openItem(it),
       onSelect: (it, n) => {
@@ -1751,7 +1769,8 @@ function openFolder(node, { explore = false } = {}) {
     if ((e.ctrlKey && e.key.toLowerCase() === "f") || (e.altKey && e.key.toLowerCase() === "l")) { e.preventDefault(); fq.focus(); fq.select(); }
   });
   const arrangeItems = () => [["t", "by &Name"], ["y", "by &Year"], ["d", "by &Developer"], ["p", "by &Publisher"],
-    ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : [])]
+    ...(st.node.type === "played" ? [["ps", "by &Time Played"], ["pl", "by &Last Played"]] : []),
+    ...(st.node.type === "top" ? [["rt", "by &Rating"]] : [])]
     .map(([k, l]) => ({ label: l, radio: st.sort === k, action: () => setSort(k, PLAY_KEYS.includes(k)) }));
   const openSel = () => { const it = list?.selected(); if (it) openItem(it); };
   menuBar($(".menubar", W.body), {
@@ -1789,6 +1808,7 @@ function openFolder(node, { explore = false } = {}) {
       { label: "My &Games", action: () => go(ROOT) },
       { label: "&Recently Played", action: () => go(child(ROOT, { type: "recent" })) },
       { label: "M&ost Played", action: () => go(child(ROOT, { type: "played" })) },
+      { label: "&Top Rated", disabled: !ALL.some((g) => g.sv), action: () => go(child(ROOT, { type: "top" })) },
     ],
     Favorites: () => {
       const g = list?.selected()?.kind === "game" ? list.selected().g : null;
@@ -1934,7 +1954,7 @@ function showProps(g) {
         <div class="etched" style="margin:14px 0"></div>
         <div class="kv"><div>Genre:</div><div>${esc(g.g)}</div><div>Installed:</div><div>${g.i ? "Yes" : "No (right-click > Install)"}</div>
           ${g.i && isExo(g) ? `<div>Size on disk:</div><div class="psz">${SIZE_DONE.get(g.id) ? fmtBytes(SIZE_DONE.get(g.id).bytes) : "Working it out..."}</div>` : ""}
-          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}<div>Played:</div><div>${esc(playedText(g))}</div></div>`;
+          ${g.r ? `<div>Plays in:</div><div>${esc(RUNS_TEXT(g))}</div>` : ""}${g.sv ? `<div>Rating:</div><div>${esc(ratingText(g))}</div>` : ""}<div>Played:</div><div>${esc(playedText(g))}</div></div>`;
       if (g.i && isExo(g)) gameSize(g).then((s) => { const e = $(".psz", p); if (e) e.textContent = s ? `${fmtBytes(s.bytes)} (${s.bytes.toLocaleString()} bytes)` : "Unknown"; });
     },
     (p) => {
@@ -3370,6 +3390,7 @@ function demo() {
   if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  if (d === "toprated") { store.set("view", "details"); openFolder(child(ROOT, { type: "top" })).toggleMax(); store.set("view", "large"); }
   if (d === "jukebox") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); }
   if (d === "miniplayer") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) { openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); setTimeout(() => MUSIC_WIN?.minimize(), 300); } }
   if (d === "shots") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab").find((t) => t.textContent === "Screenshots")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 0); }

@@ -72,6 +72,11 @@ pub struct Game {
     /// eXo's MusicPath: the game's theme music, when eXo names it (most are found by name in Music\<platform>)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mus: String,
+    /// eXo's community star rating (0 to 5) and how many voted for it (0: not rated)
+    #[serde(default)]
+    pub sr: f32,
+    #[serde(default)]
+    pub sv: u32,
 }
 
 #[derive(Default)]
@@ -495,6 +500,8 @@ fn read_platform(key: &str, root: &Path, plat: &str) -> Vec<Game> {
                             let genre = v("Genre").split(';').next().unwrap_or("").trim().to_string();
                             let man = v("ManualPath");
                             let mus = v("MusicPath");
+                            let sv: u32 = v("CommunityStarRatingTotalVotes").parse().unwrap_or(0);
+                            let sr: f32 = v("CommunityStarRating").parse().unwrap_or(0.0);
                             games.push(Game {
                                 id: format!("{key}:{}", v("ID")),
                                 c: key.into(),
@@ -508,6 +515,8 @@ fn read_platform(key: &str, root: &Path, plat: &str) -> Vec<Game> {
                                 man: if man.is_empty() { String::new() } else { pjoin(&root_s, &man) },
                                 args: String::new(),
                                 mus: if mus.is_empty() { String::new() } else { pjoin(&root_s, &mus) },
+                                sr: if sv > 0 { sr } else { 0.0 },
+                                sv: if sr > 0.0 { sv } else { 0 },
                             });
                         }
                     }
@@ -561,7 +570,7 @@ fn pc_games() -> Vec<Game> {
 }
 
 fn sources(cs: &[Coll]) -> Vec<String> {
-    let mut out = vec!["v3 (music)".to_string(), pstr(&st().paths.read().unwrap().launchers)];
+    let mut out = vec!["v4 (ratings)".to_string(), pstr(&st().paths.read().unwrap().launchers)];
     for c in cs {
         let xml = platform_xml(&c.root, &c.platform);
         let mt = std::fs::metadata(&xml)
@@ -2936,6 +2945,10 @@ fn get(r: &Req) -> Resp {
                 o.insert("me".into(), json!(if m { ext_of(&g.man) } else { String::new() }));
                 if music_for(g).is_some() {
                     o.insert("mu".into(), json!(true));
+                }
+                if g.sv > 0 {
+                    o.insert("sr".into(), json!((g.sr * 10.0).round() / 10.0));
+                    o.insert("sv".into(), json!(g.sv));
                 }
                 slim.push(Value::Object(o));
             }

@@ -1409,7 +1409,9 @@ function openFolder(node, { explore = false } = {}) {
       const g = n.g;
       h += `${COLL_TYPE[g.c]}${g.y ? "<br>" + esc(g.y) : ""}${g.r ? "<br>Plays in " + esc(RUNS_TEXT(g)) : ""}${links(g)}`;
       if (!OURS.includes(g.c)) h += `<img class="art" decoding="async" src="/img?id=${encodeURIComponent(g.id)}&s=512" alt="" onerror="this.remove()">`;
-      wv.innerHTML = h; linked(g); return;
+      wv.innerHTML = h; linked(g);
+      if (!OURS.includes(g.c)) api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => { if (st.node === n && !list?.selected()) panelShots(wv, g, info.shots); }).catch(() => {});
+      return;
     } else if (!it) {
       if (n.type === "coll" || n.type === "group" || n.type === "all") h += `${folderItems(n).length} game(s)${showAll ? "" : " installed"}.<br><br>`;
       if (n.type === "by") h += `The games of every collection, in a folder for each ${{ g: "genre", y: "year", d: "developer", p: "publisher" }[n.by]}.<br><br>`;
@@ -1427,6 +1429,7 @@ function openFolder(node, { explore = false } = {}) {
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         const d = $(".desc", wv);
         if (d && list?.selected() === it && info.notes) d.textContent = info.notes.length > 420 ? info.notes.slice(0, 420).replace(/\s+\S*$/, "") + "..." : info.notes;
+        if (d && list?.selected() === it) panelShots(wv, g, info.shots);
       }).catch(() => {});
     } else if (it.kind === "applet") {
       h += `<b>${esc(it.name)}</b>${esc(it.desc)}`;
@@ -1823,8 +1826,10 @@ function showProps(g) {
   if (raiseOne("props:" + g.id)) return;
   const W = dialog(`${g.t} Properties`, "", [["OK", () => { W.applyRust?.(); }, true], ["Cancel"], ["&Apply", () => { W.applyRust?.(); return false; }]], { w: 384 });
   $$(".btnrow .btn", W.el).find((b) => b.textContent === "Apply").disabled = true;
-  const rt = isExo(g) && KIT_OK, sv = g.c === "dos";
-  tabbed(W, ["General", "Description", ...(sv ? ["Saves"] : []), ...(rt ? ["Plays in"] : [])], [
+  const rt = isExo(g) && KIT_OK, sv = g.c === "dos", sh = isExo(g);
+  let infoP = null;
+  const info = () => (infoP ||= api("/api/info?id=" + encodeURIComponent(g.id)));
+  tabbed(W, ["General", "Description", ...(sh ? ["Screenshots"] : []), ...(sv ? ["Saves"] : []), ...(rt ? ["Plays in"] : [])], [
     (p) => {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:18px">${img(gameIcon(g))}<input class="field" style="flex:1" value="${esc(g.t)}" readonly></div>
         <div class="etched" style="margin:14px 0"></div>
@@ -1840,15 +1845,70 @@ function showProps(g) {
     (p) => {
       p.innerHTML = `<div style="display:flex;gap:10px"><div class="art" style="width:120px;flex:none;text-align:center">${img(gameIcon(g))}</div>
         <div class="field notes" style="height:250px;flex:1;overflow:auto;white-space:pre-wrap;user-select:text;padding:4px">Loading...</div></div>`;
-      api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
+      info().then((info) => {
         $(".notes", p).textContent = info.notes || "(No description.)";
         if (info.img) $(".art", p).innerHTML = `<img src="/img?id=${encodeURIComponent(g.id)}&s=512" style="max-width:120px;max-height:250px;image-rendering:auto" alt="">`;
       }).catch((e) => { $(".notes", p).textContent = e.message; });
     },
+    ...(sh ? [shotsTab(g, W, info)] : []),
     ...(sv ? [savesTab(g)] : []),
     ...(rt ? [rustTab(g, W)] : []),
   ]);
   centre(W);
+}
+// a game's gameplay screenshots from its eXo collection: the Nth (from 0), s: a copy that fits in s x s
+const shotUrl = (g, i, s) => `/img?id=${encodeURIComponent(g.id)}&shot=${i}${s ? "&s=" + s : ""}`;
+// Properties > Screenshots: one picture at a time, Previous and Next (or the arrow keys) go round them
+function shotsTab(g, W, info) {
+  return (p) => {
+    p.innerHTML = `<div class="shotbox"><span>Loading...</span></div>
+      <div class="shotbar"><button class="btn sprev" disabled><span>&lt; <u>P</u>revious</span></button><span class="shotn"></span>
+      <button class="btn snext" disabled><span><u>N</u>ext &gt;</span></button></div>`;
+    const box = $(".shotbox", p), lbl = $(".shotn", p), prev = $(".sprev", p), next = $(".snext", p);
+    let i = 0, n = 0;
+    const show = () => {
+      box.innerHTML = `<img src="${shotUrl(g, i)}" alt="">`;
+      lbl.textContent = `Picture ${i + 1} of ${n}`;
+    };
+    const step = (d) => { if (n > 1) { i = (i + d + n) % n; show(); } };
+    prev.onclick = () => step(-1);
+    next.onclick = () => step(1);
+    const key = (e) => {
+      if (!p.isConnected || e.target.closest?.("input,textarea,select")) return;
+      const k = e.key.toLowerCase();
+      if (e.key === "ArrowLeft" || (k === "p" && e.altKey)) { e.preventDefault(); step(-1); }
+      if (e.key === "ArrowRight" || (k === "n" && e.altKey)) { e.preventDefault(); step(1); }
+    };
+    W.el.addEventListener("keydown", key);
+    p.leave = () => W.el.removeEventListener("keydown", key);
+    info().then((inf) => {
+      if (!p.isConnected) return;
+      n = inf.shots || 0;
+      if (!n) { box.innerHTML = "<span>There are no screenshots of this game.</span>"; return; }
+      prev.disabled = next.disabled = n < 2;
+      show();
+    }).catch((e) => { box.innerHTML = `<span>${esc(e.message)}</span>`; });
+  };
+}
+// the folder window's side panel: a game's screenshots under its box art, the next one every 4 seconds
+function panelShots(wv, g, n) {
+  if (!n || $(".shot", wv)) return;
+  const im = el("img", "art shot");
+  im.alt = ""; im.decoding = "async";
+  im.onerror = () => { im.style.display = "none"; };
+  let i = 0;
+  im.src = shotUrl(g, 0, 512);
+  const d = $(".desc", wv);
+  if (d) d.before(im); else wv.appendChild(im);
+  if (n > 1) {
+    const t = setInterval(() => {
+      if (!im.isConnected) { clearInterval(t); return; }
+      if (document.hidden) return;
+      const nx = (i + 1) % n, pre = new Image();
+      pre.onload = () => { if (im.isConnected) { i = nx; im.src = pre.src; im.style.display = ""; } };
+      pre.src = shotUrl(g, nx, 512);
+    }, 4000);
+  }
 }
 function showFolderProps(n) {
   if (raiseOne("fprops:" + nodePath(n))) return;
@@ -3198,6 +3258,7 @@ function demo() {
   if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  if (d === "shots") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab").find((t) => t.textContent === "Screenshots")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 0); }
   if (d === "display") showDisplay();
   if (d === "msconfig") showMsconfig();
   if (d === "msconfiggames") $$(".tab", showMsconfig())[1]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));

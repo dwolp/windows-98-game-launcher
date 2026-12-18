@@ -84,6 +84,8 @@ impl GameList {
 }
 
 type ImgIndex = HashMap<String, (u32, String)>;
+/// a collection's gameplay screenshots: each game's (lower-case file name without -NN) pictures, in number order
+type ShotIndex = HashMap<String, Vec<String>>;
 
 pub struct St {
     pub home: PathBuf,
@@ -98,6 +100,7 @@ pub struct St {
     games: RwLock<Arc<GameList>>,
     img: Mutex<HashMap<String, Arc<ImgIndex>>>,
     img_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    shots: Mutex<HashMap<String, Arc<ShotIndex>>>,
     flags: Mutex<HashMap<String, (bool, bool)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
@@ -185,6 +188,7 @@ pub fn init(home: PathBuf, readonly: bool) {
         games: RwLock::new(Arc::new(GameList::default())),
         img: Mutex::new(HashMap::new()),
         img_locks: Mutex::new(HashMap::new()),
+        shots: Mutex::new(HashMap::new()),
         flags: Mutex::new(HashMap::new()),
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
@@ -593,6 +597,7 @@ pub fn reload_games() {
     let cs = load_collections();
     *st().colls.write().unwrap() = cs.clone();
     st().img.lock().unwrap().clear();
+    st().shots.lock().unwrap().clear();
     st().flags.lock().unwrap().clear();
     let gs = load_games(&cs);
     let by_id = gs.iter().enumerate().map(|(i, g)| (g.id.clone(), i)).collect();
@@ -606,6 +611,7 @@ pub fn reload_games() {
     for k in keys {
         std::thread::spawn(move || {
             index_for(&k);
+            shot_index(&k);
         });
     }
     std::thread::spawn(warm_flags);
@@ -968,6 +974,57 @@ fn image_for(g: &Game) -> Option<String> {
         }
     }
     None
+}
+
+/// The gameplay screenshots of each game in a collection, found once (eXoDOS has about 10,000).
+fn shot_index(key: &str) -> Arc<ShotIndex> {
+    if let Some(i) = st().shots.lock().unwrap().get(key) {
+        return i.clone();
+    }
+    let lock = st().img_locks.lock().unwrap().entry(format!("shots:{key}")).or_default().clone();
+    let _g = lock.lock().unwrap();
+    if let Some(i) = st().shots.lock().unwrap().get(key) {
+        return i.clone();
+    }
+    let mut raw: HashMap<String, Vec<(u32, String)>> = HashMap::new();
+    for c in colls().iter().filter(|c| c.key == key) {
+        let base = c.root.join("Images").join(&c.platform).join("Screenshot - Gameplay");
+        walk_files(&base, &mut |dirpath, f| {
+            let ext = ext_of(f);
+            if ![".png", ".jpg", ".jpeg", ".gif", ".bmp"].contains(&ext.as_str()) {
+                return;
+            }
+            let stem = &f[..f.len() - ext.len()];
+            let (num, name) = match NUM.captures(stem) {
+                Some(m) => (m[1].parse().unwrap_or(0), &stem[..m.get(0).unwrap().start()]),
+                None => (0, stem),
+            };
+            raw.entry(name.trim().to_lowercase()).or_default().push((num, format!("{}\\{}", pstr(dirpath), f)));
+        });
+    }
+    let idx: ShotIndex = raw
+        .into_iter()
+        .map(|(k, mut v)| {
+            v.sort();
+            (k, v.into_iter().map(|(_, p)| p).collect())
+        })
+        .collect();
+    let idx = Arc::new(idx);
+    st().shots.lock().unwrap().insert(key.to_string(), idx.clone());
+    idx
+}
+
+fn shots_for(g: &Game) -> Vec<String> {
+    if is_ours(g) {
+        return vec![];
+    }
+    let idx = shot_index(&g.c);
+    for k in [norm(&g.t), norm(&format!("{} ({})", g.t, g.y))] {
+        if let Some(v) = idx.get(&k) {
+            return v.clone();
+        }
+    }
+    vec![]
 }
 
 /// Box art made small: fits in size x size, JPEG (PNG when it has see-through parts). Made once and kept in
@@ -2823,7 +2880,7 @@ fn get(r: &Req) -> Resp {
         "/api/info" => {
             let gl = games();
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
-            return Resp::json(200, json!({"notes": g.notes, "img": image_for(g).is_some(), "app": g.app}));
+            return Resp::json(200, json!({"notes": g.notes, "img": image_for(g).is_some(), "shots": shots_for(g).len(), "app": g.app}));
         }
         "/api/uninstall" => {
             let gl = games();
@@ -2886,7 +2943,13 @@ fn get(r: &Req) -> Resp {
         }
         "/img" => {
             let gl = games();
-            let Some(p) = gl.get(&qid).and_then(image_for) else { return Resp::empty404() };
+            // shot=N: the game's Nth gameplay screenshot (from 0) instead of its box art
+            let shot = q.get("shot").and_then(|n| n.parse::<usize>().ok());
+            let found = gl.get(&qid).and_then(|g| match shot {
+                Some(n) => shots_for(g).get(n).cloned(),
+                None => image_for(g),
+            });
+            let Some(p) = found else { return Resp::empty404() };
             // s: a smaller copy that fits in s x s (thumbnails, the side panel), so the page doesn't hold full-size box art
             if let Some(s) = q.get("s").and_then(|s| s.parse::<u32>().ok()) {
                 if let Some((ctype, b)) = small_image(Path::new(&p), if s <= 192 { 192 } else { 512 }) {

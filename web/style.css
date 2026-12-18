@@ -276,6 +276,10 @@ body.dragging iframe { pointer-events: none; }
 .view-thumbs .item { width: 110px; flex-direction: column; text-align: center; }
 .view-thumbs .thumb { width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; margin-bottom: 3px;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; background: #fff; }
+.webview .art.shot { margin-top: 0; }
+.shotbox { height: 252px; background: #000; display: flex; align-items: center; justify-content: center; color: #fff; border: 2px inset #fff; box-sizing: border-box; }
+.shotbox img { max-width: 100%; max-height: 100%; image-rendering: auto; }
+.shotbar { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .view-thumbs .thumb img.art { max-width: 96px; max-height: 96px; image-rendering: auto; }
 .view-thumbs .item .lb { max-height: 30px; overflow: hidden; word-break: break-word; padding: 0 1px 1px; }
 .item.sel .lb { background: #000080; color: #fff; }

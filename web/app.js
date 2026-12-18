@@ -1858,18 +1858,20 @@ function showProps(g) {
 }
 // a game's gameplay screenshots from its eXo collection: the Nth (from 0), s: a copy that fits in s x s
 const shotUrl = (g, i, s) => `/img?id=${encodeURIComponent(g.id)}&shot=${i}${s ? "&s=" + s : ""}`;
-// Properties > Screenshots: one picture at a time, Previous and Next (or the arrow keys) go round them
+// Properties > Screenshots: the box art, then the screenshots, one at a time; Previous and Next (or the arrow
+// keys, or a click on the picture) go round them
 function shotsTab(g, W, info) {
   return (p) => {
     p.innerHTML = `<div class="shotbox"><span>Loading...</span></div>
       <div class="shotbar"><button class="btn sprev" disabled><span>&lt; <u>P</u>revious</span></button><span class="shotn"></span>
       <button class="btn snext" disabled><span><u>N</u>ext &gt;</span></button></div>`;
     const box = $(".shotbox", p), lbl = $(".shotn", p), prev = $(".sprev", p), next = $(".snext", p);
-    let i = 0, n = 0;
+    let i = 0, n = 0, urls = [];
     const show = () => {
-      box.innerHTML = `<img src="${shotUrl(g, i)}" alt="">`;
+      box.innerHTML = `<img src="${urls[i]}" alt=""${n > 1 ? ' style="cursor:pointer"' : ""}>`;
       lbl.textContent = `Picture ${i + 1} of ${n}`;
     };
+    box.onclick = (e) => { if (e.target.tagName === "IMG") step(1); };
     const step = (d) => { if (n > 1) { i = (i + d + n) % n; show(); } };
     prev.onclick = () => step(-1);
     next.onclick = () => step(1);
@@ -1883,14 +1885,15 @@ function shotsTab(g, W, info) {
     p.leave = () => W.el.removeEventListener("keydown", key);
     info().then((inf) => {
       if (!p.isConnected) return;
-      n = inf.shots || 0;
-      if (!n) { box.innerHTML = "<span>There are no screenshots of this game.</span>"; return; }
+      urls = [...(inf.img ? [`/img?id=${encodeURIComponent(g.id)}`] : []), ...Array.from({ length: inf.shots || 0 }, (_, j) => shotUrl(g, j))];
+      n = urls.length;
+      if (!n) { box.innerHTML = "<span>There are no pictures of this game.</span>"; return; }
       prev.disabled = next.disabled = n < 2;
       show();
     }).catch((e) => { box.innerHTML = `<span>${esc(e.message)}</span>`; });
   };
 }
-// the folder window's side panel: a game's screenshots under its box art, the next one every 4 seconds
+// the folder window's side panel: a game's screenshots under its box art, the next one when it's clicked
 function panelShots(wv, g, n) {
   if (!n || $(".shot", wv)) return;
   const im = el("img", "art shot");
@@ -1901,13 +1904,14 @@ function panelShots(wv, g, n) {
   const d = $(".desc", wv);
   if (d) d.before(im); else wv.appendChild(im);
   if (n > 1) {
-    const t = setInterval(() => {
-      if (!im.isConnected) { clearInterval(t); return; }
-      if (document.hidden) return;
-      const nx = (i + 1) % n, pre = new Image();
-      pre.onload = () => { if (im.isConnected) { i = nx; im.src = pre.src; im.style.display = ""; } };
-      pre.src = shotUrl(g, nx, 512);
-    }, 4000);
+    im.style.cursor = "pointer";
+    im.dataset.tip = `Screenshot 1 of ${n}. Click for the next one.`;
+    im.onclick = () => {
+      i = (i + 1) % n;
+      im.src = shotUrl(g, i, 512);
+      im.style.display = "";
+      im.dataset.tip = `Screenshot ${i + 1} of ${n}. Click for the next one.`;
+    };
   }
 }
 function showFolderProps(n) {
@@ -3266,7 +3270,7 @@ function demo() {
   if (d === "shutdown") showShutdown();
   if (d === "gamefolder") openFolder(gameNode(GAMES.find((g) => g.x && g.m) || GAMES[0]));
   if (d === "extras") { const g = GAMES.find((g) => g.x && g.c === "dos") || GAMES[0]; openFolder(extrasNode(g)); }
-  if (d === "rustprops") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab")[2]?.dispatchEvent(new MouseEvent("mousedown")), 100); }
+  if (d === "rustprops") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab").find((t) => t.textContent === "Plays in")?.dispatchEvent(new MouseEvent("mousedown")), 100); }
   if (d === "saver") { showDisplay(); setTimeout(() => { $$(".tab")[1]?.dispatchEvent(new MouseEvent("mousedown")); const s = $(".nm"); s.value = "3D Pipes"; s.onchange({ target: s }); }, 100); }
   // headless screenshots throttle animation frames: run the saver on timers there
   if (/rafshim/.test(location.hash)) window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);

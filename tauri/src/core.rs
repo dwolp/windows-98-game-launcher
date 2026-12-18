@@ -2192,8 +2192,24 @@ fn add_game(data: &Value) -> Result<Value, String> {
         Some(m) if code == 0 => PathBuf::from(m[1].to_string()),
         _ => return Err(format!("Rust-DOS couldn't make a profile:\n{}", tail(&out, 1500))),
     };
+    // make-config names the profile after the game it finds, whatever the name typed. A profile of that
+    // name that a launcher starts is that game, added already; one that none starts (left by a Remove
+    // before Remove took profiles too) goes to the Recycle Bin, and the new one takes its place.
     if conf.exists() {
-        return Err(format!("Rust-DOS has a profile named {} already. Give the game another name.", stem_of(&conf)));
+        let prof = stem_of(&conf);
+        let user = std::fs::read_dir(&launchers).into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
+            let t = std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            ext_of(&name_of(p)) == ".bat" && GAME_ARG.captures(&t).is_some_and(|m| m[1].eq_ignore_ascii_case(&prof))
+        });
+        if let Some(b) = user {
+            let other = stem_of(&b).replace(" (Rust-DOS)", "");
+            return Err(format!("Rust-DOS takes this to be the same game as {other}, which is in CD Games already (its profile is {prof}). Remove {other} first to add it again."));
+        }
+        win::recycle(&conf)?;
+        let saves = rd.join("saves").join(&prof);
+        if saves.is_dir() {
+            win::recycle(&saves)?;
+        }
     }
     let (code, out) = make_config(&args);
     if code != 0 || !conf.exists() {
@@ -2398,7 +2414,24 @@ fn remove_game(file: &str, gid: &str) -> Result<(), String> {
     if ext_of(&name_of(&bat)) != ".bat" || !bat.is_file() {
         return Err(format!("There's no '{file}' in {}.", pstr(&launchers)));
     }
+    // its Rust-DOS profile and the profile's saves go too (all to the Recycle Bin), unless another
+    // launcher starts the same profile; the game's own files stay
+    let conf = own_game(file).and_then(|g| own_profile(&g));
     win::recycle(&bat)?;
+    if let Some(conf) = conf {
+        let prof = stem_of(&conf);
+        let shared = std::fs::read_dir(&launchers).into_iter().flatten().flatten().any(|e| {
+            let t = std::fs::read(e.path()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            ext_of(&name_of(&e.path())) == ".bat" && GAME_ARG.captures(&t).is_some_and(|m| m[1].eq_ignore_ascii_case(&prof))
+        });
+        if !shared {
+            win::recycle(&conf)?;
+            let saves = rustdos().join("saves").join(&prof);
+            if saves.is_dir() {
+                win::recycle(&saves)?;
+            }
+        }
+    }
     reload_games();
     Ok(())
 }

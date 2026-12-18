@@ -217,7 +217,7 @@ async function uninstallGame(g, done) { return uninstallGames([g], done); }
 async function removeOwnGame(g) {
   const pc = g.c === "pc";
   if (!(await ask("Confirm File Delete", pc ? `Remove ${esc(g.t)} from PC Games?<br><br>Only the desktop forgets it. The game itself stays where it is.`
-    : `Remove ${esc(g.t)}?<br><br>Its launcher goes to the Recycle Bin. The game's files and its Rust-DOS profile stay where they are.`))) return;
+    : `Remove ${esc(g.t)}?<br><br>Its launcher, its Rust-DOS profile and its saves (what the game changed in Rust-DOS) go to the Recycle Bin. The game's own files stay where they are.`))) return;
   try {
     const file = pc ? "" : (await api("/api/info?id=" + encodeURIComponent(g.id))).app.split("\\").pop();
     await api("/api/removegame", { file, id: pc ? g.id : "" });
@@ -3476,7 +3476,7 @@ async function showGamesSetup(tab = 0) {
     $(".rem", p).onclick = async () => {
       const o = games[list.sel];
       if (!(await ask("Games Setup", o.pc ? `Remove ${esc(o.name)} from PC Games?<br><br>Only the desktop forgets it. The game itself stays where it is.`
-        : `Remove ${esc(o.name)}?<br><br>Its launcher goes to the Recycle Bin. The game's files and its Rust-DOS profile stay where they are.`))) return;
+        : `Remove ${esc(o.name)}?<br><br>Its launcher, its Rust-DOS profile and its saves (what the game changed in Rust-DOS) go to the Recycle Bin. The game's own files stay where they are.`))) return;
       const r = await setupCall("/api/removegame", { file: o.file, id: o.id || "" });
       if (r) redraw(r);
     };

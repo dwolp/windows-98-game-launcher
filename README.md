@@ -23,13 +23,6 @@ they can play in Rust-DOS instead. How neat! You can easily switch between launc
 - On first launch it asks you to point to your Rus-Dos installation as well as any eXo collections you might have.
 - Contact me in the discussions if you need any assistance. Enjoy!
 
-## What's in here
-
-- `tauri/` – the app (Rust, Tauri 2)
-- `web/` – the desktop itself (HTML, CSS, JavaScript) and the Windows 98 icons, sounds and fonts it uses
-- `kit/` – the eXo + Rust-DOS kit, which hooks eXo's games so they start in Rust-DOS
-- `tools/` – the screenshot check, the zip builder and the script that takes the Windows 98 files from eXo's disk image
-
 ## Building
 
 ```

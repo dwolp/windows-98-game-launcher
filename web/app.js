@@ -652,8 +652,17 @@ function openMediaPlayer(list, start, opts = {}) {
     <div class="mpbar"><input type="range" class="seek" min="0" max="1000" value="0">
       <div class="mpbtns"><button class="btn mpb pl" title="Play"><span>\u25b6</span></button><button class="btn mpb pa" title="Pause"><span>\u2759\u2759</span></button><button class="btn mpb st" title="Stop"><span>\u25a0</span></button>
         <div class="tbsep"></div><button class="btn mpb pr" title="Previous"><span>\u23ee</span></button><button class="btn mpb nx" title="Next"><span>\u23ed</span></button>
-        <span class="mptime"></span></div></div>`;
+        <span class="mptime"></span><span class="mpvol" data-tip="Volume">${img("volume", 16)}<input type="range" class="vol" min="0" max="100"></span></div></div>`;
   const m = $(video ? "video" : "audio", W.body), seek = $(".seek", W.body);
+  // the volume, kept for every player (localStorage "mpvol", 0 to 100); the mini player's slider follows it
+  const vol = $(".vol", W.body);
+  W.setVol = (v) => {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    m.volume = v / 100; vol.value = v; store.set("mpvol", v);
+    const mv = W.mini && $(".mvol", W.mini); if (mv) mv.value = v;
+  };
+  vol.oninput = () => W.setVol(+vol.value);
+  W.setVol(store.get("mpvol", 100));
   const load = (play = true) => {
     const cur = list[i];
     W.setTitle(`${cur.name} - ${opts.music ? "Game Music" : "Media Player"}`);
@@ -708,7 +717,8 @@ function openMediaPlayer(list, start, opts = {}) {
 function miniPlayer(W) {
   const mini = el("div", "mini", `<div class="grip"></div><span class="mpic16"></span><span class="mname"></span>
     <button class="btn minib mpv" data-tip="Previous"><span>\u23ee</span></button><button class="btn minib mpp" data-tip="Pause"><span>\u2759\u2759</span></button>
-    <button class="btn minib mnx" data-tip="Next"><span>\u23ed</span></button><button class="btn minib mup" data-tip="Restore"><span>\u25ad</span></button>`);
+    <button class="btn minib mnx" data-tip="Next"><span>\u23ed</span></button><input type="range" class="mvol" min="0" max="100" data-tip="Volume">
+    <button class="btn minib mup" data-tip="Restore"><span>\u25ad</span></button>`);
   mini.style.display = "none";
   mini.onmousedown = (e) => e.stopPropagation();
   $("#tray").before(mini);
@@ -720,6 +730,9 @@ function miniPlayer(W) {
   $(".mnx", mini).onclick = () => click(".nx");
   $(".mpp", mini).onclick = () => { const a = $("audio", W.body); if (a.paused) click(".pl"); else click(".pa"); };
   $(".mup", mini).onclick = restore;
+  const mv = $(".mvol", mini);
+  mv.value = store.get("mpvol", 100);
+  mv.oninput = () => W.setVol?.(+mv.value);
   $(".mname", mini).onclick = restore;
   $(".mpic16", mini).onclick = restore;
   W.onTrack = (cur) => {

@@ -379,6 +379,11 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .mpbtns { display: flex; gap: 1px; align-items: center; }
 .mpb { min-width: 0; width: 26px; height: 22px; padding: 0; font: 10px "Segoe UI Symbol", sans-serif; }
 .mptime { margin-left: auto; }
+.mpvol { display: flex; align-items: center; gap: 2px; margin-left: 8px; }
+.mpvol .vol { width: 70px; }
+/* the mini player's volume: a small slider */
+.mvol { width: 54px; height: 18px; margin: 0 2px; }
+.mvol::-webkit-slider-thumb { width: 7px; height: 14px; margin-top: -5px; }
 #bootlogo { position: fixed; inset: 0; z-index: 100000; background: #000; display: flex; align-items: center; justify-content: center; cursor: none; }
 #bootlogo canvas { height: 100vh; width: calc(100vh * 4 / 3); max-width: 100vw; max-height: calc(100vw * 3 / 4); image-rendering: pixelated; }
 #saver { position: fixed; inset: 0; z-index: 100001; background: #000; cursor: none; overflow: hidden; }

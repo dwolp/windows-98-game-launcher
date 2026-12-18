@@ -245,6 +245,9 @@ body.dragging iframe { pointer-events: none; }
   background: repeating-linear-gradient(90deg, #808080 0 1px, transparent 1px 2px); }
 .ftree .el .tg { position: absolute; left: 4px; top: 5px; z-index: 1; margin: 0; }
 .fsplit { width: 4px; flex: none; cursor: ew-resize; }
+/* the side panel's edge, dragged to make it wider (on the panel's white, as Windows 98's web view had none) */
+.wvsplit { width: 4px; flex: none; cursor: ew-resize; margin-left: -4px; position: relative; z-index: 1; }
+.webview.hidden + .wvsplit { display: none; }
 .explorebox { flex: 1; display: flex; min-height: 0; min-width: 0; padding: 2px; background: #fff;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
 .content { flex: 1; overflow: auto; position: relative; outline: none; background: #fff; }
@@ -257,8 +260,8 @@ body.dragging iframe { pointer-events: none; }
 .webview .wvlinks { display: flex; gap: 12px; margin-top: 8px; white-space: nowrap; }
 .webview .wvlinks a { color: #0000ff; text-decoration: underline; cursor: pointer; }
 .webview .wvlinks a:hover { color: #ff0000; }
-.webview .art { display: block; margin: 10px 0; max-width: 170px; max-height: 220px; box-shadow: 2px 2px 0 #808080; image-rendering: auto; }
-.webview .desc { margin-top: 8px; color: #333; }
+.webview .art { display: block; margin: 10px 0; max-width: calc(100% - 20px); max-height: 70vh; box-shadow: 2px 2px 0 #808080; image-rendering: auto; }
+.webview .desc { margin-top: 8px; color: #333; white-space: pre-line; }   /* eXo's paragraphs kept */
 .webview .pie { width: 112px; height: 70px; margin: 12px 0 8px; position: relative; }
 .webview .pie .side { position: absolute; left: 0; top: 10px; width: 112px; height: 56px; border-radius: 50%; background: #404080; box-shadow: 0 0 0 1px #000; }
 .webview .pie .top { position: absolute; left: 0; top: 0; width: 112px; height: 56px; border-radius: 50%; box-shadow: 0 0 0 1px #000; }

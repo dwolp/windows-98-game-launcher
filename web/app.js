@@ -1464,7 +1464,7 @@ function openFolder(node, { explore = false } = {}) {
     </div>
     <div class="exrow"><div class="fbar"><div class="fbhead"><span>Folders</span><button class="btn cbtn fbx" tabindex="-1" title="Close">${glyph("close")}</button></div>
       <div class="ftree" tabindex="0"></div></div><div class="fsplit"></div>
-      <div class="explorebox"><div class="webview"></div><div class="content"></div></div></div>
+      <div class="explorebox"><div class="webview"></div><div class="wvsplit"></div><div class="content"></div></div></div>
     <div class="statusbar"><div class="s1"></div><div class="s2" style="width:140px"></div><div class="s3" style="width:140px"></div><div class="grip-r">o</div></div>`;
   const content = $(".content", W.body), wv = $(".webview", W.body), tb = $(".tb", W.body);
   const tbtn = (key, label, fn, dd) => {
@@ -1560,7 +1560,7 @@ function openFolder(node, { explore = false } = {}) {
       h += `<div class="desc"></div>`;
       api("/api/info?id=" + encodeURIComponent(g.id)).then((info) => {
         const d = $(".desc", wv);
-        if (d && list?.selected() === it && info.notes) d.textContent = info.notes.length > 420 ? info.notes.slice(0, 420).replace(/\s+\S*$/, "") + "..." : info.notes;
+        if (d && list?.selected() === it && info.notes) d.textContent = info.notes;   // all of it: the panel scrolls
         if (d && list?.selected() === it) panelShots(wv, g, info.shots);
       }).catch(() => {});
     } else if (it.kind === "applet") {
@@ -1579,7 +1579,9 @@ function openFolder(node, { explore = false } = {}) {
     wv.innerHTML = h;
     if (it?.kind === "game" && !it.binned) linked(it.g);
   };
-  const fitWeb = () => wv.classList.toggle("hidden", !st.web || $(".explorebox", W.body).offsetWidth < 520);
+  // the side panel: hidden when the window is too narrow for it and the list; its width is dragged at its edge
+  const fitWeb = () => wv.classList.toggle("hidden", !st.web || $(".explorebox", W.body).offsetWidth < wv.offsetWidth + 300);
+  wv.style.width = store.get("webvieww", 212) + "px";
 
   // The Folders Explorer bar: Desktop, My Computer, My Games and the Recycle Bin as a tree with
   // Windows 98's dotted lines. A folder opens its children the first time it's expanded.
@@ -1707,6 +1709,14 @@ function openFolder(node, { explore = false } = {}) {
     const sx = e.clientX, w0 = fbar.offsetWidth;
     const mv = (ev) => { fbar.style.width = Math.max(80, Math.min(W.el.offsetWidth - 160, w0 + ev.clientX - sx)) + "px"; fitWeb(); };
     const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); store.set("foldertreew", fbar.offsetWidth); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
+  $(".wvsplit", W.body).onmousedown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sx = e.clientX, w0 = wv.offsetWidth, box = $(".explorebox", W.body);
+    const mv = (ev) => { wv.style.width = Math.max(150, Math.min(box.offsetWidth - 300, w0 + ev.clientX - sx)) + "px"; };
+    const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); store.set("webvieww", wv.offsetWidth); };
     addEventListener("mousemove", mv); addEventListener("mouseup", up);
   };
   const openItem = (it) => (it.kind === "folder" ? go(it.node) : it.kind === "applet" || it.kind === "action" ? it.open()

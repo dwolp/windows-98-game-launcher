@@ -146,6 +146,9 @@ const playedGames = () => Object.keys(PLAYS).map((id) => BY_ID[id]).filter(Boole
 
 // Screenshot checks (#demo=...) never start anything
 const DEMO = /demo=/.test(location.hash);
+// Windows 98's 1-pixel checkerboards drawn plain gray when a desktop pixel isn't a whole number of screen
+// pixels (host.js does it for the desktop in its frame, which it may scale)
+if (window === top) document.documentElement.classList.toggle("nodither", Math.abs(devicePixelRatio - Math.round(devicePixelRatio)) > 0.02);
 const STARTED = new Map();      // id -> when it was last started, to ignore a second start right after
 async function launch(id, how = "") {
   if (DEMO) return;

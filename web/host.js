@@ -35,10 +35,19 @@
   f.src = "/?framed=1" + resumed + location.hash;
   Object.assign(f.style, { position: "absolute", border: "0", background: "#000", left: "0", top: "0" });
   area.appendChild(f);
+  // Windows 98's 1-pixel checkerboards (scrollbars, a pressed taskbar button) stay sharp only when a desktop
+  // pixel is a whole number of screen pixels; otherwise the page draws them plain gray (class "nodither")
+  let kNow = 1;
+  const dither = () => {
+    const eff = kNow * devicePixelRatio;
+    try { f.contentDocument?.documentElement.classList.toggle("nodither", Math.abs(eff - Math.round(eff)) > 0.02); } catch {}
+  };
+  f.addEventListener("load", dither);
   const fit = () => {
-    if (!res) { Object.assign(f.style, { width: "100%", height: "100%", transform: "" }); return; }
+    if (!res) { Object.assign(f.style, { width: "100%", height: "100%", transform: "" }); kNow = 1; dither(); return; }
     const W = area.clientWidth, H = area.clientHeight;
     const k = Math.min(W / res.w, H / res.h);
+    kNow = k; dither();
     Object.assign(f.style, { width: res.w + "px", height: res.h + "px", transformOrigin: "0 0", transform: `scale(${k})`,
       left: Math.round((W - res.w * k) / 2) + "px", top: Math.round((H - res.h * k) / 2) + "px" });
   };

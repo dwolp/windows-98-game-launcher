@@ -335,6 +335,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px;
 ::-webkit-scrollbar-track { background-image: repeating-conic-gradient(#c0c0c0 0 25%, #fff 0 50%); background-size: 2px 2px; }
 ::-webkit-scrollbar-thumb { background: #c0c0c0; box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff; }
 ::-webkit-scrollbar-corner { background: #c0c0c0; }
+/* the checkerboards stretched by an uneven amount turn blotchy: plain gray instead (host.js, app.js) */
+html.nodither ::-webkit-scrollbar-track { background: #e0e0e0; }
+html.nodither .task.pressed { background-image: none; background-color: #e0e0e0; }
 ::-webkit-scrollbar-button:single-button { background: #c0c0c0 no-repeat center; display: block; height: 16px; width: 16px;
   box-shadow: inset -1px -1px #000, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff; }
 ::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='4'%3E%3Cpath d='M3 0h1v1h1v1h1v1h1v1H0V3h1V2h1V1h1z'/%3E%3C/svg%3E"); }

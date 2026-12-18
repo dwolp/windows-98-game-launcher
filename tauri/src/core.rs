@@ -69,6 +69,9 @@ pub struct Game {
     pub man: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub args: String,
+    /// eXo's MusicPath: the game's theme music, when eXo names it (most are found by name in Music\<platform>)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mus: String,
 }
 
 #[derive(Default)]
@@ -86,6 +89,8 @@ impl GameList {
 type ImgIndex = HashMap<String, (u32, String)>;
 /// a collection's gameplay screenshots: each game's (lower-case file name without -NN) pictures, in number order
 type ShotIndex = HashMap<String, Vec<String>>;
+/// a collection's music folder: each file's lower-case name without its extension, and its path
+type MusicIndex = HashMap<String, String>;
 
 pub struct St {
     pub home: PathBuf,
@@ -101,6 +106,7 @@ pub struct St {
     img: Mutex<HashMap<String, Arc<ImgIndex>>>,
     img_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     shots: Mutex<HashMap<String, Arc<ShotIndex>>>,
+    music: Mutex<HashMap<String, Arc<MusicIndex>>>,
     flags: Mutex<HashMap<String, (bool, bool)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
     apply: Mutex<(bool, String)>,
@@ -189,6 +195,7 @@ pub fn init(home: PathBuf, readonly: bool) {
         img: Mutex::new(HashMap::new()),
         img_locks: Mutex::new(HashMap::new()),
         shots: Mutex::new(HashMap::new()),
+        music: Mutex::new(HashMap::new()),
         flags: Mutex::new(HashMap::new()),
         icons: Mutex::new(HashMap::new()),
         apply: Mutex::new((false, String::new())),
@@ -487,6 +494,7 @@ fn read_platform(key: &str, root: &Path, plat: &str) -> Vec<Game> {
                             let y = date.get(..4).filter(|y| y.chars().all(|c| c.is_ascii_digit())).unwrap_or("").to_string();
                             let genre = v("Genre").split(';').next().unwrap_or("").trim().to_string();
                             let man = v("ManualPath");
+                            let mus = v("MusicPath");
                             games.push(Game {
                                 id: format!("{key}:{}", v("ID")),
                                 c: key.into(),
@@ -499,6 +507,7 @@ fn read_platform(key: &str, root: &Path, plat: &str) -> Vec<Game> {
                                 notes: v("Notes"),
                                 man: if man.is_empty() { String::new() } else { pjoin(&root_s, &man) },
                                 args: String::new(),
+                                mus: if mus.is_empty() { String::new() } else { pjoin(&root_s, &mus) },
                             });
                         }
                     }
@@ -552,7 +561,7 @@ fn pc_games() -> Vec<Game> {
 }
 
 fn sources(cs: &[Coll]) -> Vec<String> {
-    let mut out = vec!["v2 (manuals)".to_string(), pstr(&st().paths.read().unwrap().launchers)];
+    let mut out = vec!["v3 (music)".to_string(), pstr(&st().paths.read().unwrap().launchers)];
     for c in cs {
         let xml = platform_xml(&c.root, &c.platform);
         let mt = std::fs::metadata(&xml)
@@ -598,6 +607,7 @@ pub fn reload_games() {
     *st().colls.write().unwrap() = cs.clone();
     st().img.lock().unwrap().clear();
     st().shots.lock().unwrap().clear();
+    st().music.lock().unwrap().clear();
     st().flags.lock().unwrap().clear();
     let gs = load_games(&cs);
     let by_id = gs.iter().enumerate().map(|(i, g)| (g.id.clone(), i)).collect();
@@ -1025,6 +1035,47 @@ fn shots_for(g: &Game) -> Vec<String> {
         }
     }
     vec![]
+}
+
+// ---------------------------------------------------------------- music
+
+/// what the page's player can play (eXoDOS's .mod, .xm and .s3m tunes it can't)
+const PLAYABLE: [&str; 6] = [".mp3", ".ogg", ".wav", ".flac", ".m4a", ".opus"];
+
+/// A collection's Music\<platform> folder, listed once: eXoDOS names each game's theme "Title (Year).mp3".
+fn music_index(key: &str) -> Arc<MusicIndex> {
+    if let Some(i) = st().music.lock().unwrap().get(key) {
+        return i.clone();
+    }
+    let lock = st().img_locks.lock().unwrap().entry(format!("music:{key}")).or_default().clone();
+    let _g = lock.lock().unwrap();
+    if let Some(i) = st().music.lock().unwrap().get(key) {
+        return i.clone();
+    }
+    let mut idx: MusicIndex = HashMap::new();
+    for c in colls().iter().filter(|c| c.key == key) {
+        walk_files(&c.root.join("Music").join(&c.platform), &mut |dirpath, f| {
+            let ext = ext_of(f);
+            if PLAYABLE.contains(&ext.as_str()) {
+                idx.entry(f[..f.len() - ext.len()].trim().to_lowercase()).or_insert_with(|| format!("{}\\{}", pstr(dirpath), f));
+            }
+        });
+    }
+    let idx = Arc::new(idx);
+    st().music.lock().unwrap().insert(key.to_string(), idx.clone());
+    idx
+}
+
+/// A game's theme music: the one eXo names for it, else the one named after it in the music folder.
+fn music_for(g: &Game) -> Option<String> {
+    if is_ours(g) {
+        return None;
+    }
+    if !g.mus.is_empty() && PLAYABLE.contains(&ext_of(&g.mus).as_str()) && Path::new(&g.mus).is_file() {
+        return Some(g.mus.clone());
+    }
+    let idx = music_index(&g.c);
+    [norm(&format!("{} ({})", g.t, g.y)), norm(&g.t)].iter().find_map(|k| idx.get(k).cloned())
 }
 
 /// Box art made small: fits in size x size, JPEG (PNG when it has see-through parts). Made once and kept in
@@ -2855,6 +2906,9 @@ fn get(r: &Req) -> Resp {
                 o.insert("x".into(), json!(x));
                 o.insert("r".into(), json!(runs_in_with(g, inst, &mut cx)));
                 o.insert("me".into(), json!(if m { ext_of(&g.man) } else { String::new() }));
+                if music_for(g).is_some() {
+                    o.insert("mu".into(), json!(true));
+                }
                 slim.push(Value::Object(o));
             }
             let s0 = read_settings();
@@ -2880,7 +2934,7 @@ fn get(r: &Req) -> Resp {
         "/api/info" => {
             let gl = games();
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
-            return Resp::json(200, json!({"notes": g.notes, "img": image_for(g).is_some(), "shots": shots_for(g).len(), "app": g.app}));
+            return Resp::json(200, json!({"notes": g.notes, "img": image_for(g).is_some(), "shots": shots_for(g).len(), "music": music_for(g).is_some(), "app": g.app}));
         }
         "/api/uninstall" => {
             let gl = games();
@@ -2939,6 +2993,13 @@ fn get(r: &Req) -> Resp {
             return match ico {
                 Some(i) => Resp::bytes("image/x-icon", (*i).clone(), true),
                 None => Resp::empty404(), // the page falls back to the generic icon
+            };
+        }
+        "/music" => {
+            let gl = games();
+            return match gl.get(&qid).and_then(music_for) {
+                Some(p) => send_file(Path::new(&p), r.range.as_deref()),
+                None => Resp::empty404(),
             };
         }
         "/img" => {

@@ -355,6 +355,8 @@ iframe.docframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .mpscreen video { max-width: 100%; max-height: 100%; }
 .mpscreen.audio { flex: none; height: 64px; gap: 10px; justify-content: flex-start; padding: 0 12px; background: #c0c0c0;
   box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
+.mpic { display: flex; align-items: center; justify-content: center; min-width: 32px; }
+.mpart { max-width: 56px; max-height: 56px; image-rendering: auto; box-shadow: 1px 1px 0 #808080; }
 .mpname { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mplist { flex: 1; min-height: 0; overflow: auto; background: #fff; margin: 4px 1px 0; padding: 2px; }
 .mplist div { padding: 1px 4px; white-space: nowrap; cursor: default; }

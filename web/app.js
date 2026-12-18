@@ -55,7 +55,7 @@ const ICO = {
   notepad: "notepad-2", notepadapp: "notepad-1", pdf: "wordpad-165", html: "shell32-1", wdoc: "wordpad-154",
   image: "kodakimg-129", imaging: "kodakimg-128", audio: "mplayer-12", midi: "mplayer-13", video: "mplayer-11",
   ie: "iexplore-32528", iepage: "iexplore-32547", globe: "iexplore-32542",
-  mplayerapp: "mplayer-10", gamesetup: "joy-102", addremove: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
+  mplayerapp: "mplayer-10", jukebox: "cdplayer-110", gamesetup: "joy-102", addremove: "appwiz-1500", msconfig: "msconfig-1", sounds: "mmsys-110", soundev: "mmsys-101", wavfile: "mmsys-117", app: "shell32-3", unknown: "shell32-1", setupapp: "shell32-2", dosbox: "dosbox-DOSBOX_ICO",
 };
 const NO16 = new Set(["pifmgr-1", "user-101", "user-102", "user-103", "user-104", "cdplayer-110"]);
 const RUSTDOS_URL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS.rustdos);
@@ -619,12 +619,17 @@ function openImaging(it, list) {
   show();
 }
 const hms = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
-function openMediaPlayer(list, start) {
+// list: files (or eXo's theme music: items with their own url, and the game for its box art);
+// opts.music: the one music window, a new one takes its place; opts.shuffle: Play > Shuffle is there
+let MUSIC_WIN = null;
+function openMediaPlayer(list, start, opts = {}) {
   let i = start;
   const video = fileKind(list[0]) === "video";
-  const W = createWindow({ title: "", icon: "mplayerapp", w: video ? 720 : 420, h: video ? 520 : 360 });
+  if (opts.music) MUSIC_WIN?.close();
+  const W = createWindow({ title: "", icon: opts.music ? "jukebox" : "mplayerapp", w: video ? 720 : 420, h: video ? 520 : 360 });
+  if (opts.music) MUSIC_WIN = W;
   W.body.innerHTML = `<div class="menubar" style="flex:none"></div>
-    <div class="mpscreen ${video ? "" : "audio"}">${video ? "<video></video>" : `<audio></audio>${img("audio")}<div class="mpname"></div>`}</div>
+    <div class="mpscreen ${video ? "" : "audio"}">${video ? "<video></video>" : `<audio></audio><span class="mpic">${img("audio")}</span><div class="mpname"></div>`}</div>
     ${video || list.length < 2 ? "" : `<div class="mplist sunken"></div>`}
     <div class="mpbar"><input type="range" class="seek" min="0" max="1000" value="0">
       <div class="mpbtns"><button class="btn mpb pl" title="Play"><span>\u25b6</span></button><button class="btn mpb pa" title="Pause"><span>\u2759\u2759</span></button><button class="btn mpb st" title="Stop"><span>\u25a0</span></button>
@@ -633,9 +638,20 @@ function openMediaPlayer(list, start) {
   const m = $(video ? "video" : "audio", W.body), seek = $(".seek", W.body);
   const load = (play = true) => {
     const cur = list[i];
-    W.setTitle(`${cur.name} - Media Player`);
-    m.src = fileUrl(cur);
-    if (!video) $(".mpname", W.body).textContent = cur.name;
+    W.setTitle(`${cur.name} - ${opts.music ? "Game Music" : "Media Player"}`);
+    m.src = cur.url || fileUrl(cur);
+    if (!video) {
+      $(".mpname", W.body).textContent = cur.name;
+      const ic = $(".mpic", W.body);
+      if (cur.g) {
+        const a = new Image();
+        a.alt = ""; a.className = "mpart";
+        a.onerror = () => { ic.innerHTML = img("audio"); };
+        a.src = `/img?id=${encodeURIComponent(cur.g.id)}&s=192`;
+        ic.replaceChildren(a);
+      }
+    }
+    $(".mplist div.sel", W.body)?.scrollIntoView({ block: "nearest" });
     $$(".mplist div", W.body).forEach((d, j) => d.classList.toggle("sel", j === i));
     if (play) m.play().catch(() => {});
   };
@@ -654,11 +670,31 @@ function openMediaPlayer(list, start) {
     if (!dragging && m.duration) seek.value = Math.round(m.currentTime / m.duration * 1000);
     $(".mptime", W.body).textContent = `${hms(m.currentTime)} / ${hms(m.duration)}`;
   };
-  W.onClose = () => { m.pause(); m.removeAttribute("src"); m.load(); };
+  W.onClose = () => { m.pause(); m.removeAttribute("src"); m.load(); if (MUSIC_WIN === W) MUSIC_WIN = null; };
+  // Shuffle: the list in a new order, from its first
+  const reshuffle = () => {
+    for (let j = list.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [list[j], list[k]] = [list[k], list[j]]; }
+    $$(".mplist div", W.body).forEach((d, j) => { d.textContent = list[j].name; });
+    i = 0; load();
+  };
   menuBar($(".menubar", W.body), { File: () => [{ label: "&Close", action: () => W.close() }],
-    Play: () => [{ label: "&Play", action: () => m.play().catch(() => {}) }, { label: "P&ause", action: () => m.pause() }, { label: "&Stop", action: () => $(".st", W.body).click() }],
+    Play: () => [{ label: "&Play", action: () => m.play().catch(() => {}) }, { label: "P&ause", action: () => m.pause() }, { label: "&Stop", action: () => $(".st", W.body).click() },
+      ...(opts.shuffle && list.length > 1 ? [{ sep: true }, { label: "S&huffle", action: reshuffle }] : [])],
     Help: () => [{ label: "&About Media Player", action: showAbout }] });
   load();
+}
+// eXo's theme music for games: one game's (its menu), or a shuffled playlist (Start > Programs > Game Music)
+const musicItem = (g) => ({ name: g.t + (g.y && !g.t.endsWith(`(${g.y})`) ? ` (${g.y})` : ""), ext: "mp3", url: `/music?id=${encodeURIComponent(g.id)}`, g });
+function playMusic(games, shuffle) {
+  const list = games.map(musicItem);
+  if (!list.length) return;
+  if (shuffle) for (let j = list.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [list[j], list[k]] = [list[k], list[j]]; }
+  openMediaPlayer(list, 0, { music: true, shuffle });
+}
+function musicMenu() {
+  const all = ALL.filter((g) => g.mu), inst = all.filter((g) => g.i), fav = all.filter((g) => isFav(g.id));
+  const row = (label, gs) => ({ label: `${label} (${gs.length.toLocaleString()})`, icon: "jukebox", disabled: !gs.length, action: () => playMusic(gs, true) });
+  return [row("&All Games", all), row("&Installed Games", inst), row("&Favorites", fav)];
 }
 function gameSubmenu(g) {
   const out = [];
@@ -1087,6 +1123,7 @@ function itemMenu(it, opts) {
     ...gameOpenItems(g),
     ...(isExo(g) ? [{ label: "E&xplore", action: () => openFolder(gameNode(g), { explore: true }) }] : []),
     ...(g.m ? [{ label: "&Manual", action: () => openManual(g) }] : []),
+    ...(g.mu ? [{ label: "Play T&heme Music", action: () => playMusic([g]) }] : []),
     isFav(g.id) ? { label: "Remove from F&avorites", action: () => setFav(g.id, false) }
       : { label: "Add to F&avorites", action: () => setFav(g.id, true) },
     { label: "&Quick View", disabled: true },
@@ -1742,6 +1779,7 @@ function startItems() {
     { sep: true },
     { label: "&Programs", icon: "programs", sub: () => [
       ...allColls().map((c) => ({ label: COLL_NAME[c], icon: "programs", sub: () => gameRows(gamesOf(c)) })),
+      ...(ALL.some((g) => g.mu) ? [{ label: "Game Music", icon: "jukebox", sub: musicMenu }] : []),
       ...(RUSTDOS_OK ? [{ label: "MS-DOS Prompt", icon: "dos", action: () => launch("rustdos") }] : []),
       { label: "Internet Explorer", icon: "ie", action: () => openBrowser() },
       { label: "Windows Explorer", icon: "explorer", action: () => openFolder(ROOT, { explore: true }) },
@@ -3262,6 +3300,7 @@ function demo() {
   if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  if (d === "jukebox") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); }
   if (d === "shots") { showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]); setTimeout(() => $$(".tab").find((t) => t.textContent === "Screenshots")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 0); }
   if (d === "display") showDisplay();
   if (d === "msconfig") showMsconfig();

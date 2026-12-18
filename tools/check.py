@@ -48,6 +48,7 @@ VIEWS = {
     "extras":     ("extras", 1.5, True),
     "find":       ("find", 0.5, True),
     "props":      ("props", 0.8, True),
+    "jukebox":    ("jukebox", 1.5, True),
     "shots":      ("shots", 1.5, True),
     "rustprops":  ("rustprops", 1.0, True),
     "display":    ("display", 0.8, True),

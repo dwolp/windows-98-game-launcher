@@ -774,6 +774,12 @@ function gameSubmenu(g) {
 // A folder with this many items or more draws only those on screen (and a few around), each in a cell of
 // fixed size; smaller folders draw them all and let the page lay them out.
 const VIRTUAL_FROM = 400;
+// Details view's columns for games: each folder shows its own set at first; a right-click on the headers
+// shows or hides any of these (kept a set of columns, in localStorage "cols")
+const GAME_COLS = [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["g", "Genre", 130],
+  ["type", "Type", 130], ["r", "Plays in", 170], ["in", "In Folder", 150], ["rt", "Rating", 140], ["ps", "Time Played", 110],
+  ["pn", "Times", 50], ["pl", "Last Played", 120]];
+const DEFAULT_COLS = [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
 function renderItems(container, items, view, opts) {
   container.innerHTML = "";
   container.onscroll = null;
@@ -785,7 +791,11 @@ function renderItems(container, items, view, opts) {
   const n = items.length;
   const virt = n >= VIRTUAL_FROM;
   const details = view === "details";
-  const cols = opts.columns || [["t", "Name", 280], ["y", "Year", 54], ["d", "Developer", 180], ["p", "Publisher", 180], ["type", "Type", 130], ["r", "Plays in", 170]];
+  const base = opts.columns || DEFAULT_COLS, pool = opts.pool || base, colSig = base.map((c) => c[0]).join(",");
+  const colKeys = (store.get("cols", {})[colSig] || base.map((c) => c[0])).filter((k) => pool.some((c) => c[0] === k));
+  if (!colKeys.includes("t")) colKeys.unshift("t");
+  const cols = colKeys.map((k) => base.find((c) => c[0] === k) || pool.find((c) => c[0] === k));   // the folder's own widths first
+  const setCols = (keys) => { const all = store.get("cols", {}); if (keys) all[colSig] = keys; else delete all[colSig]; store.set("cols", all); opts.onColumns?.(); };
   let lay = null;          // a big folder's layout: cell sizes, and columns or rows
   const setSel = (set, focus = sel.idx, scroll = false) => {
     const old = sel.set;
@@ -892,6 +902,13 @@ function renderItems(container, items, view, opts) {
       th.onclick = () => opts.onSort?.(k);
       head.appendChild(th);
     }
+    head.onmousedown = (e) => { if (e.button === 2) e.stopPropagation(); };
+    head.oncontextmenu = (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      openMenu([...pool.map(([k, label]) => ({ label, check: colKeys.includes(k), disabled: k === "t",
+          action: () => setCols(colKeys.includes(k) ? colKeys.filter((x) => x !== k) : [...colKeys, k]) })),
+        { sep: true }, { label: "&Reset Columns", disabled: !store.get("cols", {})[colSig], action: () => setCols(null) }], ev.clientX, ev.clientY);
+    };
     t.appendChild(el("thead")).appendChild(head);
     tbody = el("tbody");
     if (!virt) for (let i = 0; i < n; i++) tbody.appendChild(build(i));
@@ -1731,6 +1748,8 @@ function openFolder(node, { explore = false } = {}) {
         : st.node.type === "played" ? [["t", "Name", 280], ["ps", "Time Played", 110], ["pn", "Times", 50], ["pl", "Last Played", 120], ["y", "Year", 54], ["type", "Type", 130]]
         : st.node.type === "top" ? [["t", "Name", 280], ["rt", "Rating", 140], ["y", "Year", 54], ["g", "Genre", 130], ["d", "Developer", 170], ["type", "Type", 130]]
         : undefined,
+      pool: st.node.type === "extras" || st.node.type === "game" ? undefined : GAME_COLS,
+      onColumns: () => { const r = place(); render({ sel: r.sel }); },
       onOpen: (it) => openItem(it),
       onSelect: (it, n) => {
         describe(n > 1 ? null : it);
@@ -2349,6 +2368,7 @@ function openFind() {
   const st = { sort: "t", desc: false, res: [] };
   const show = () => renderItems(content, sortItems(st.res, st.sort, st.desc), "details", {
     columns: [["t", "Name", 260], ["in", "In Folder", 160], ["y", "Year", 50], ["d", "Developer", 170]],
+    pool: GAME_COLS, onColumns: () => show(),
     onOpen: (it) => openGame(it.g),
     onSort: (k) => { st.desc = st.sort === k ? !st.desc : false; st.sort = k; show(); },
   });
@@ -3390,6 +3410,8 @@ function demo() {
   if (d === "thumbs") { store.set("view", "thumbs"); openFolder(child(ROOT, { type: "coll", c: "w9x" })).toggleMax(); store.set("view", "large"); }
   if (d === "find") openFind();
   if (d === "props") showProps(GAMES.find((g) => g.c === "w9x") || GAMES[0]);
+  if (d === "columns") { store.set("view", "details"); openFolder(child(ROOT, { type: "coll", c: "dos" })); store.set("view", "large");
+    setTimeout(() => { const th = $$("table.details th")[1]; if (th) { const r = th.getBoundingClientRect(); th.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 10, clientY: r.bottom })); } }, 300); }
   if (d === "toprated") { store.set("view", "details"); openFolder(child(ROOT, { type: "top" })).toggleMax(); store.set("view", "large"); }
   if (d === "jukebox") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); }
   if (d === "miniplayer") { const gs = ALL.filter((g) => g.mu).slice(0, 40); if (gs.length) { openMediaPlayer(gs.map(musicItem), 0, { music: true, shuffle: true }); setTimeout(() => MUSIC_WIN?.minimize(), 300); } }

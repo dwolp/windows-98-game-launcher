@@ -1064,6 +1064,9 @@ fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
         win::minimize(h); // a PC game: its own window comes up as it would from Explorer
     }
     st().watchers.fetch_add(1, Ordering::SeqCst);
+    // a game in an emulator (Rust-DOS and the others) over the desktop in full screen: Windows'
+    // taskbar hidden until it closes, as for an install script (a PC game's own process: not)
+    let hid = proc.is_none() && taskbar_away();
     std::thread::spawn(move || {
         let mut began = None;
         if let Some(hp) = proc {
@@ -1112,6 +1115,9 @@ fn watch_game(id: Option<String>, proc: Option<win::Handle>) {
                 ui(Ui::GamesChanged);
             }
         }
+        if hid {
+            taskbar_back();
+        }
         if st().watchers.fetch_sub(1, Ordering::SeqCst) == 1 {
             win::bring_back(my_window()); // the page re-reads the games (and the play times) when it gets focus
         }
@@ -1155,8 +1161,9 @@ fn setup_bat(g: &Game) -> Option<PathBuf> {
 
 /// Run a .bat in a console of its own, the desktop minimized meanwhile.
 // ------------------------------- Windows' taskbar, hidden while a console runs over the full screen
-// A console window (an install script) over the desktop in full screen brings Windows' taskbar up over
-// it. It is hidden meanwhile, and shown again when the last such console closes. The marker file says
+// A window over the desktop in full screen (an install script's console, a game in Rust-DOS or another
+// emulator, a file opened with Windows) brings Windows' taskbar up over it. It is hidden meanwhile, and
+// shown again when the last such window closes. The marker file says
 // it is hidden, so a desktop that ended without showing it (closed or crashed) shows it at its next start.
 static TASKBAR_HIDERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -1229,8 +1236,13 @@ fn open_with_windows(path: &Path, program: Option<&str>) -> Result<(), String> {
         .map_err(|_| format!("Windows has no program to open '{}'.", name_of(path)))?;
     win::minimize(my_window());
     if let Some(hp) = proc {
+        // Windows' taskbar hidden while it runs over the full screen, as for an install script
+        let hid = taskbar_away();
         std::thread::spawn(move || {
             win::wait_and_close(hp);
+            if hid {
+                taskbar_back();
+            }
             win::bring_back(my_window());
         });
     }

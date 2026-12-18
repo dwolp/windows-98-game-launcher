@@ -20,7 +20,7 @@ they can play in Rust-DOS instead. How neat! You can easily switch between launc
 ## How to use
 
 - Build the zip yourself or download it from the releases page. Unzip and save the folder anywhere, then run Windows 98 Game Launcher.exe. Press F11 to go full screen.
-- On first launch it asks you to point to your Rus-Dos installation as well as any eXo collections you might have.
+- On first launch it asks you to point to your Rust-DOS installation as well as any eXo collections you might have.
 - Contact me in the discussions if you need any assistance. Enjoy!
 
 ## Building
@@ -35,7 +35,7 @@ It needs Windows 10 or 11 (Microsoft Edge WebView2).
 
 `py tools\check.py` builds the app and screenshots every view to compare with the last run.
 
-The Windows 98 files in `web\win98` come from eXo's Windows 98 disk image-
+The Windows 98 files in `web\win98` come from eXo's Windows 98 disk image.
 
 <img width="1542" height="1194" alt="w98-3" src="https://github.com/user-attachments/assets/bb185705-fdda-4251-a512-876593219ac1" />
 

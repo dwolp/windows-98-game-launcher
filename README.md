@@ -1,10 +1,11 @@
 # Windows 98 Game Launcher
 
 A Windows 98 style desktop for playing old games. You can currently add three eXo
-collections (eXoDOS, eXoWin3x and eXoWin9x) and also add old game that run in Rust-Dos or modern games that run normally. All the games can be browsed in folders, menus and windows that look and sound almost like Windows 98.
+collections (eXoDOS, eXoWin3x and eXoWin9x) and also add old games that run in Rust-Dos or modern games that run normally. All the games can be browsed in folders, menus and windows that look and sound almost like Windows 98.
 
 eXo's games start the way eXo starts them. Or if you point it to your [Rust-DOS](https://github.com/dividebysandwich/rust-dos)-folder
 they can play in Rust-DOS instead. You can easily switch between launching in Rust-Dos or eXo's way.
+
 
 ## Features
 
@@ -15,6 +16,12 @@ they can play in Rust-DOS instead. You can easily switch between launching in Ru
 - **Favorites and play times:** recently played, most played, and shortcuts on the desktop.
 - **Internet Explorer 1998 mode:** browse old websites as they looked back then.
 - **Help:** a built-in help guide and a setup wizard.
+
+## How to use
+
+- Build the zip yourself or download it from the releases page. Unzip and save the folder anywhere, then run Windows 98 Game Launcher.exe.
+- On first launch it asks you to point to your Rus-Dos installation as well as any eXo collections you might have.
+- Contact me in the discussions if you need any assistance. Enjoy!
 
 ## What's in here
 
@@ -36,3 +43,12 @@ It needs Windows 10 or 11 (Microsoft Edge WebView2).
 `py tools\check.py` builds the app and screenshots every view to compare with the last run.
 
 The Windows 98 files in `web\win98` come from eXo's Windows 98 disk image-
+
+<img width="1542" height="1194" alt="w98-3" src="https://github.com/user-attachments/assets/bb185705-fdda-4251-a512-876593219ac1" />
+
+<img width="1542" height="1194" alt="w98-1" src="https://github.com/user-attachments/assets/59a39de6-498d-41f1-bdb5-8835dd3312ef" />
+
+<img width="1542" height="1194" alt="w98-2" src="https://github.com/user-attachments/assets/53d8184f-83cc-4931-a3b9-cd1da19c33c0" />
+
+
+

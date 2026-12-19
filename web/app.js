@@ -3015,15 +3015,16 @@ function rustTab(g, W) {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div>Plays in: <b class="now">${esc(RUNS_TEXT({ ...g, r: k.runs }) || "(not installed)")}</b></div></div>
         <div class="etched" style="margin:10px 0"></div>
         <fieldset><legend>Start this game in</legend>
-          <label><input type="radio" name="rd" value="1" ${k.wanted ? "checked" : ""} ${k.can ? "" : "disabled"}> <span><u>R</u>ust-DOS</span></label>
-          <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
-          ${k.can ? "" : `<div class="hint">eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS.</div>`}
+          <label><input type="radio" name="rd" value="1" ${k.wanted && !k.exoWay ? "checked" : ""} ${k.can && !k.exoWay ? "" : "disabled"}> <span><u>R</u>ust-DOS</span></label>
+          <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted && !k.exoWay ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
+          ${k.exoWay ? `<div class="hint">Every ${esc({ dos: "eXoDOS", w9x: "eXoWin9x", w3x: "eXoWin3x" }[g.c] || "")} game plays eXo's way, as set in Games Setup (Control Panel). Set the collection back to Rust-DOS there to choose game by game.</div>`
+            : k.can ? "" : `<div class="hint">eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS.</div>`}
         </fieldset>
         ${g.c === "w9x" ? `<fieldset><legend>Rust-DOS's built-in Windows</legend>
           <div>Rust-DOS <u>s</u>ettings for this game:</div>
           <input class="field set" style="width:100%;margin-top:3px" spellcheck="false" placeholder="e.g. win32_depth=8; fullscreen=true">
         </fieldset>` : ""}
-        <div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in kit\\${esc(k.list)}.</div>`;
+        ${k.exoWay ? "" : `<div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in kit\\${esc(k.list)}.</div>`}`;
       if (g.c === "w9x") $(".set", p).value = k.settings;
       const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
         settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });

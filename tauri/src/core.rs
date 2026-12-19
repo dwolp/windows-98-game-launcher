@@ -3158,6 +3158,7 @@ fn get(r: &Req) -> Resp {
             k.insert("busy".into(), json!(busy));
             k.insert("error".into(), json!(error));
             k.insert("list".into(), json!(list_file(&g.c)));
+            k.insert("exoWay".into(), json!(coll_exo_way_in(&kit_ini(), &g.c))); // the whole collection (Games Setup)
             return Resp::json(200, Value::Object(k));
         }
         "/api/extras" => {

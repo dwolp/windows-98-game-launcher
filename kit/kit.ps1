@@ -1,29 +1,24 @@
 <#
-    eXo + Rust-DOS kit (part of Windows 98 Game Launcher, which runs it): plays the games of eXo's
+    eXo + Rust-DOS kit (part of Windows 98 Game Launcher, which runs it): starts a game of eXo's
     collections in Rust-DOS. eXoWin9x games start in Rust-DOS's built-in Windows, eXoDOS and eXoWin3x
-    games from a Rust-DOS profile made from eXo's dosbox.conf. They start that way from the launcher,
-    NostalgiApp, LaunchBox or eXo's own launch .bat, as the kit hooks each game's start.
+    games from a Rust-DOS profile made from eXo's dosbox.conf. The launcher decides where each game
+    plays and runs this only for Rust-DOS; eXo's own files are never changed.
 
-    kit.ini: the collections (exo=, exodos=, exowin3x=), Rust-DOS's folder (rustdos=), where each
-    collection's games play (exoin=, exodosin=, exowin3xin=: rustdos, or exo for all eXo's way),
-    closeonexit= and kitdir= (where the hooks point). Games lists: games.txt (eXoWin9x),
-    dos-games.txt, win3x-games.txt: * is every game, -Name leaves one out, "Name | settings".
-    Hold Shift while a game starts to play it eXo's way that time.
+    kit.ini: the collections (exo=, exodos=, exowin3x=), Rust-DOS's folder (rustdos=), each
+    collection's default (exoin=, exodosin=, exowin3xin=: rustdos or exo) and closeonexit=.
+    Games lists: games.txt (eXoWin9x), dos-games.txt, win3x-games.txt: +Name plays in Rust-DOS and
+    -Name eXo's way whatever the default, "Name | settings" gives Rust-DOS settings (the launcher's
+    Properties > Plays in writes these lines).
 
-      kit.ps1 apply | dosapply | w3apply [<game's launch folder>]
-          hook the games of eXoWin9x, eXoDOS or eXoWin3x as their games list says (with a
-          launch folder: only that game). The hook is exception.bat in the game's launch
-          folder (eXo's own one is kept as exception-exo.bat), for eXoWin3x a block in the
-          game's launch .bat. The hooks name this kit.ps1 by its full path.
       kit.ps1 play | dosplay | w3play <game's launch folder>
-          what a hook runs: start the game in Rust-DOS. Exit code 0 = played, 1 = let eXo
-          start it as usual, 2 = install it first (eXo's installer, then it asks again).
+          start the game in Rust-DOS. Exit code 0 = played, 1 = couldn't (play-log.txt or
+          last-error.txt says why; the launcher then starts it eXo's way), 2 = not installed.
 
-    Files the kit keeps here: play-log.txt (why each start went where it went), last-error.txt,
+    Files the kit keeps here: play-log.txt (eXoWin9x starts and why one couldn't), last-error.txt,
     dos-profiles.txt and w3-profiles.txt (which Rust-DOS profile is which game), cache\ (the
     eXoWin9x games' C: drives, with what they write there).
 #>
-param([Parameter(Mandatory)] [ValidateSet('apply','play','dosapply','dosplay','w3apply','w3play')] [string] $Command,
+param([Parameter(Mandatory)] [ValidateSet('play','dosplay','w3play')] [string] $Command,
       [string] $GameFolder)
 $ErrorActionPreference = 'Stop'
 
@@ -40,14 +35,6 @@ $Exe     = Join-Path $RustDos 'rust-dos.exe'
 $Marker  = 'eXo + Rust-DOS kit'
 $Utf8    = New-Object System.Text.UTF8Encoding($false)
 
-
-function Say([string] $t, [string] $c = 'Gray') { Write-Host $t -ForegroundColor $c }
-# apply: "progress N/TOTAL" lines as the games are gone through (Windows 98 Game Launcher's progress window reads them)
-function Say-Progress([int] $i, [int] $n) { if ($i -eq 1 -or $i % 20 -eq 0 -or $i -eq $n) { Write-Host "progress $i/$n" } }
-# apply with one game's folder: the last line says where that game starts now
-function Say-OneGame([string] $name, [int] $on) {
-    Say $(if ($on) { "$name starts in Rust-DOS now." } else { "$name starts eXo's way now." }) Cyan
-}
 
 function Get-ExoFolder {
     if ($GameFolder) { return (Resolve-Path (Join-Path $GameFolder '..\..\..\..')).Path }
@@ -358,40 +345,26 @@ function New-BuiltinProfile([string] $name, $g, [string[]] $own, [string] $pick,
 
 function Get-Slug([string] $name) { 'exo-' + (($name.ToLower() -replace '[^a-z0-9]+', '-').Trim('-')) }
 
-# games.txt: one eXo game name per line, optionally "| key=value; key=value" for Rust-DOS settings
+# games.txt: "+Name", "-Name" or "Name", optionally "| key=value; key=value" for Rust-DOS settings
 function Read-GamesList([string] $file = 'games.txt') {
     $list = [ordered]@{}
     $all = $false; $skip = @{}
     foreach ($l in Get-Content (Join-Path $Kit $file)) {
         $l = $l.Trim(); if (-not $l -or $l.StartsWith('#')) { continue }
         if ($l -eq '*') { $all = $true; continue }
-        if ($l.StartsWith('-')) { $skip[$l.Substring(1).Trim()] = $true; continue }
         $name, $extra = $l -split '\|', 2
+        $name = $name.Trim()
+        if ($name.StartsWith('-')) { $name = $name.Substring(1).Trim(); $skip[$name] = $true }
+        $name = $name.TrimStart('+').Trim()
         $list[$name.Trim()] = if ($extra) { ($extra -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join "`n" } else { '' }
     }
     return @{ All = $all; Skip = $skip; Named = $list }
-}
-
-# Should this game start in Rust-DOS? -Name never; otherwise named games, or every
-# game with *. (Rust-DOS also needs the game's DOSBox-X Play.conf to boot eXo's
-# Windows 98, which the callers check.)
-function Test-Wanted($games, [string] $name) {
-    if ($games.Skip.ContainsKey($name)) { return $false }
-    return ($games.All -or $games.Named.Contains($name))
 }
 
 function Get-IniValue([string] $key) {
     foreach ($l in Get-Content (Join-Path $Kit 'kit.ini')) {
         if ($l -match "^\s*$key\s*=\s*(.+?)\s*$") { return $Matches[1] }
     }
-}
-
-# kit.ini exoin= / exodosin= / exowin3xin=: rustdos (the games list decides) or exo (the whole
-# collection eXo's way, hooks left in place; dosbox is the old word for it). Windows 98 Game Launcher's
-# "Play in Rust-DOS" (EXOKIT_RUSTDOS=1) goes past it for one start.
-function Test-CollExoWay([string] $key) {
-    if ($env:EXOKIT_RUSTDOS -eq '1') { return $false }
-    return @('exo', 'dosbox') -contains "$(Get-IniValue $key)".ToLower()
 }
 
 # kit.ini closeonexit= (default true): Rust-DOS closes when the game ends, instead of showing
@@ -440,32 +413,27 @@ function Set-ConfExit([string] $file, [bool] $on) {
 }
 
 # ------------------------------------------------------------------ play ----
-# play-log.txt: why each live start went where it went (kept to the last 200 lines)
+# play-log.txt: each eXoWin9x start, and why one couldn't start in Rust-DOS (kept to the last 200 lines)
 function Write-PlayLog([string] $what) {
     try {
         $f = Join-Path $Kit 'play-log.txt'
         $old = @(if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Tail 199 })
-        $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $(Split-Path $GameFolder -Leaf)  $what  (keys: $([System.Windows.Forms.Control]::ModifierKeys))"
+        $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $(Split-Path $GameFolder -Leaf)  $what"
         Set-Content -LiteralPath $f -Value ($old + $line) -Encoding UTF8
     } catch { }
 }
 
 if ($Command -eq 'play') {
     try {
-        Add-Type -AssemblyName System.Windows.Forms
-        if ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Shift) { Write-PlayLog 'Shift held: eXo''s way'; exit 1 }
-        if ($env:EXOKIT_EXOWAY -eq '1') { Write-PlayLog 'started from a desktop without Rust-DOS: eXo''s way'; exit 1 }
-        if ((Test-CollExoWay 'exoin')) { Write-PlayLog 'eXoWin9x set to eXo''s way (kit.ini exoin=exo)'; exit 1 }
-        if (-not (Test-Path -LiteralPath $Exe)) { Write-PlayLog 'rust-dos.exe missing: eXo''s way'; exit 1 }
+        Add-Type -AssemblyName System.Windows.Forms    # the program chooser
+        if (-not (Test-Path -LiteralPath $Exe)) { Write-PlayLog 'rust-dos.exe missing'; exit 1 }
         $name = Split-Path $GameFolder -Leaf
         if ($name -eq '.') { $name = Split-Path (Split-Path $GameFolder -Parent) -Leaf; $GameFolder = Split-Path $GameFolder -Parent }
         $games = Read-GamesList
         $exo = Get-ExoFolder
-        # EXOKIT_RUSTDOS=1: Windows 98 Game Launcher's "Play in Rust-DOS", for this start, whatever games.txt says
-        if ($env:EXOKIT_RUSTDOS -ne '1' -and -not (Test-Wanted $games $name)) { Write-PlayLog "not in games.txt as '$name': eXo's way"; exit 1 }
         $g = Read-PlayConf $GameFolder $exo
-        if ($g.Missing) { Write-PlayLog "$($g.Why): install"; exit 2 }     # the hook installs it eXo's way, then asks again
-        if ($g.Why) { Write-PlayLog "$($g.Why): eXo's way"; exit 1 }
+        if ($g.Missing) { Write-PlayLog "$($g.Why): not installed"; exit 2 }
+        if ($g.Why) { Write-PlayLog $g.Why; exit 1 }
 
         # games.txt settings: "shortcut=..." and "run=..." are the kit's, the rest Rust-DOS's
         # ("builtin" and "win98" from when there was a Windows 98 mode are ignored)
@@ -480,13 +448,13 @@ if ($Command -eq 'play') {
         }
         $slugW = New-BuiltinProfile $name $g $own $pick $runPath
         if ($slugW -eq '') { exit 0 }      # no program picked: start nothing
-        if (-not $slugW) { Write-PlayLog "no program found for the built-in Windows: eXo's way"; exit 1 }
+        if (-not $slugW) { Write-PlayLog "no program found for the built-in Windows"; exit 1 }
         Write-PlayLog "Rust-DOS, built-in Windows ($slugW)"
         Start-Process -FilePath $Exe -ArgumentList '--game', $slugW -WorkingDirectory $RustDos -Wait
         exit 0
     } catch {
         [IO.File]::WriteAllText((Join-Path $Kit 'last-error.txt'), "$name`r`n$_`r`n$($_.ScriptStackTrace)")
-        Write-PlayLog "error (last-error.txt): eXo's way"
+        Write-PlayLog "error (last-error.txt)"
         exit 1
     }
 }
@@ -508,14 +476,6 @@ function Read-DosMap {
 function Get-DosName([string] $dir) {
     $b = Get-ChildItem -LiteralPath $dir -Filter '*).bat' -File | Select-Object -First 1
     if ($b) { return $b.BaseName } else { return (Split-Path $dir -Leaf) }
-}
-
-# dos-games.txt names a game by eXo's name or by its folder (DOOM)
-function Test-DosWanted($games, [string] $dir) {
-    $folder = Split-Path $dir -Leaf
-    if ($games.Skip.ContainsKey($folder)) { return $false }
-    if ($games.Named.Contains($folder) -or ($games.All -and $games.Skip.Count -eq 0)) { return $true }
-    return (Test-Wanted $games (Get-DosName $dir))
 }
 
 # Rust-DOS's --import of a dosbox.conf: returns the new profile's file name in games\.
@@ -544,17 +504,12 @@ function Invoke-PausedImport([string] $conf) {
 
 if ($Command -eq 'dosplay') {
     try {
-        Add-Type -AssemblyName System.Windows.Forms
-        if ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Shift) { exit 1 }
-        if ($env:EXOKIT_EXOWAY -eq '1') { exit 1 }     # started from a desktop without Rust-DOS
-        if ((Test-CollExoWay 'exodosin')) { exit 1 }     # all eXoDOS games eXo's way
         if (-not (Test-Path -LiteralPath $Exe)) { exit 1 }
         $dir = (Resolve-Path -LiteralPath $GameFolder).Path.TrimEnd('\')
         $folder = Split-Path $dir -Leaf
         $name = Get-DosName $dir
         $conf = Join-Path $dir 'dosbox.conf'
         if (-not (Test-Path -LiteralPath $conf)) { exit 1 }
-        if ($env:EXOKIT_RUSTDOS -ne '1' -and -not (Test-DosWanted (Read-GamesList 'dos-games.txt') $dir)) { exit 1 }
         $gamesDir = Join-Path $RustDos 'games'
         $prof = (Read-DosMap)[$folder]
         if ($prof -and (Test-Path -LiteralPath (Join-Path $gamesDir "$prof.conf"))) {
@@ -593,97 +548,19 @@ if ($Command -eq 'dosplay') {
     }
 }
 
-if ($Command -eq 'dosapply') {
-    $exo = Get-IniValue 'exodos'
-    if (-not $exo) { throw 'Set exodos= in kit.ini to your eXoDOS "eXo" folder' }
-    $root = Join-Path $exo 'eXoDOS\!dos'
-    if (-not (Test-Path -LiteralPath $root)) { throw "Not an eXoDOS eXo folder: $exo (check exodos= in kit.ini)" }
-    $games = Read-GamesList 'dos-games.txt'
-    $kitPs = Join-Path $Kit 'kit.ps1'
-    # eXo's launch.bat runs this instead of DOSBox, in eXo's folder, with %dosbox% and %var% set.
-    # Its fallback starts DOSBox the way launch.bat would have.
-    $hook = "@echo off`r`n" +
-            "rem $Marker`: this eXoDOS game plays in Rust-DOS (hold Shift at launch for DOSBox).`r`n" +
-            "rem dos-games.txt in $Kit decides which games (Windows 98 Game Launcher: a game's Properties > Plays in).`r`n" +
-            "powershell -NoProfile -ExecutionPolicy Bypass -File `"$kitPs`" dosplay `"%~dp0.`"`r`n" +
-            "if not errorlevel 1 goto :eof`r`n" +
-            "if exist `"%~dp0exception-exo.bat`" (call `"%~dp0exception-exo.bat`"& goto :eof)`r`n" +
-            "cls`r`n" +
-            "SET SDL_WINDOWS_DPI_SCALING=0`r`n" +
-            "`".\emulators\dosbox\%dosbox%`" -conf `"%var%\dosbox.conf`" -conf `".\emulators\dosbox\options.conf`" -nomenu -noconsole`r`n" +
-            "if exist stdout.txt del stdout.txt`r`n" +
-            "if exist stderr.txt del stderr.txt`r`n" +
-            "if exist glide.* del glide.*`r`n" +
-            "if exist .\eXoDOS\CWSDPMI.swp del .\eXoDOS\CWSDPMI.swp`r`n"
-    $checkNames = ($games.Named.Count + $games.Skip.Count) -gt 0
-    $on = 0; $installed = 0; $added = 0; $off = @(); $seen = @{}; $menus = 0
-    $all = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { -not $_.Name.StartsWith('!') }); $i = 0
-    if ($GameFolder) { $all = @(Get-Item -LiteralPath $GameFolder) }   # one game (Windows 98 Game Launcher's Properties)
-    foreach ($dir in $all) {
-        $i++; Say-Progress $i $all.Count
-        $seen[$dir.Name] = $true
-        if ($checkNames) { $seen[(Get-DosName $dir.FullName)] = $true }
-        $exc = Join-Path $dir.FullName 'exception.bat'
-        $orig = Join-Path $dir.FullName 'exception-exo.bat'
-        $hooked = (Test-Path -LiteralPath $exc) -and ([IO.File]::ReadAllText($exc).Contains($Marker))
-        $want = (Test-Path -LiteralPath (Join-Path $dir.FullName 'dosbox.conf')) -and (Test-DosWanted $games $dir.FullName)
-        # A game with eXo's own exception.bat (a menu: EGA or CGA, 86Box, ScummVM...) stays eXo's
-        # unless dos-games.txt names it
-        $ownExc = (Test-Path -LiteralPath $orig) -or ((Test-Path -LiteralPath $exc) -and -not $hooked)
-        if ($want -and $ownExc -and -not ($games.Named.Contains($dir.Name) -or ($checkNames -and $games.Named.Contains((Get-DosName $dir.FullName))))) {
-            $want = $false; $menus++
-        }
-        if ($want) {
-            if (-not $hooked) {
-                # eXo's own exception.bat is kept for Shift and for the fallback
-                if (Test-Path -LiteralPath $exc) { Move-Item -LiteralPath $exc -Destination $orig -Force }
-                $added++
-            }
-            if (-not $hooked -or [IO.File]::ReadAllText($exc) -ne $hook) { [IO.File]::WriteAllText($exc, $hook, $Utf8) }
-            $on++
-            if (Test-Path -LiteralPath (Join-Path $exo "eXoDOS\$($dir.Name)")) { $installed++ }
-        } elseif ($hooked) {
-            Remove-Item -LiteralPath $exc
-            if (Test-Path -LiteralPath $orig) { Move-Item -LiteralPath $orig -Destination $exc }
-            $off += $dir.Name
-        }
-    }
-    foreach ($n in @($games.Named.Keys) + @($games.Skip.Keys)) {
-        if (-not $GameFolder -and -not $seen[$n]) { Say "$n : no such game in eXoDOS (check the name in dos-games.txt)" Yellow }
-    }
-    if ($GameFolder) {
-        if ($menus) { Say "It has eXo's own start menu (EGA or CGA, 86Box, ScummVM...), so it stays eXo's unless dos-games.txt names it." }
-        Say-OneGame $all[0].Name $on; exit 0
-    }
-    if ($off.Count -le 20) { foreach ($n in $off) { Say "$n : back to DOSBox" } }
-    Say ''
-    if ($menus) { Say "$menus games with eXo's own start menu (EGA or CGA, 86Box, ScummVM...) stay eXo's; name one in dos-games.txt to switch it too." }
-    Say ("{0} eXoDOS games start in Rust-DOS ({1} installed now; the rest will when installed). {2} newly switched on, {3} switched off." -f $on, $installed, $added, $off.Count) Cyan
-    exit 0
-}
-
 # -------------------------------------------------------------- eXoWin3x ----
 # Each installed eXoWin3x game is a whole C: drive with Windows 3.1 on it (eXo\eXoWin3x\<folder>),
 # started by DOSBox from the game's dosbox.conf. Rust-DOS imports that dosbox.conf into a profile
-# the first time, as for eXoDOS. eXoWin3x has no exception.bat, so the kit's hook goes into the
-# game's own launch .bat (!win3x\<folder>\<name>.bat), between these two lines:
-$W3Begin = "rem $Marker`: this game plays in Rust-DOS (hold Shift at launch for eXo's DOSBox)."
-$W3End   = "rem end of $Marker"
+# the first time, as for eXoDOS.
 $W3Map   = Join-Path $Kit 'w3-profiles.txt'    # lines "<eXoWin3x game folder>=<Rust-DOS profile>"
-$Latin1  = [Text.Encoding]::GetEncoding(28591)  # reads and writes eXo's .bat files byte for byte
 
 if ($Command -eq 'w3play') {
     try {
-        Add-Type -AssemblyName System.Windows.Forms
-        if ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Shift) { exit 1 }
-        if ($env:EXOKIT_EXOWAY -eq '1') { exit 1 }     # started from a desktop without Rust-DOS
-        if ((Test-CollExoWay 'exowin3xin')) { exit 1 }     # all eXoWin3x games eXo's way
         if (-not (Test-Path -LiteralPath $Exe)) { exit 1 }
         $dir = (Resolve-Path -LiteralPath $GameFolder).Path.TrimEnd('\')
         $folder = Split-Path $dir -Leaf
         $conf = Join-Path $dir 'dosbox.conf'
         if (-not (Test-Path -LiteralPath $conf)) { exit 1 }
-        if ($env:EXOKIT_RUSTDOS -ne '1' -and -not (Test-DosWanted (Read-GamesList 'win3x-games.txt') $dir)) { exit 1 }
         # Installed = unzipped to eXo\eXoWin3x\<folder>, beside !win3x
         if (-not (Test-Path -LiteralPath (Join-Path (Split-Path (Split-Path $dir -Parent) -Parent) $folder))) { exit 2 }
         $gamesDir = Join-Path $RustDos 'games'
@@ -716,129 +593,4 @@ if ($Command -eq 'w3play') {
         [IO.File]::WriteAllText((Join-Path $Kit 'last-error.txt'), "$GameFolder`r`n$_`r`n$($_.ScriptStackTrace)")
         exit 1
     }
-}
-
-if ($Command -eq 'w3apply') {
-    $exo = Get-IniValue 'exowin3x'
-    if (-not $exo) { throw 'Set exowin3x= in kit.ini to your eXoWin3x "eXo" folder' }
-    $root = Join-Path $exo 'eXoWin3x\!win3x'
-    if (-not (Test-Path -LiteralPath $root)) { throw "Not an eXoWin3x eXo folder: $exo (check exowin3x= in kit.ini)" }
-    $games = Read-GamesList 'win3x-games.txt'
-    $kitPs = Join-Path $Kit 'kit.ps1'
-    $util = '"%~dp0..\..\..\util\setconsole.exe"'
-    $play = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$kitPs`" w3play `"%~dp0.`""
-    # Goes after the .bat's first line (@echo off). Not installed: eXo's install.bat, then Rust-DOS.
-    $block = @($W3Begin,
-        "rem win3x-games.txt in $Kit decides which games (Windows 98 Game Launcher: a game's Properties > Plays in).",
-        "$util /minimize", $play,
-        'if not errorlevel 1 goto :eof',
-        'if not errorlevel 2 goto rustdos_kit_exo',
-        "$util /reset", 'setlocal', 'pushd "%~dp0."', 'call install.bat', 'popd', 'endlocal',
-        "$util /minimize", $play,
-        'if errorlevel 2 goto :eof',
-        'if not errorlevel 1 goto :eof',
-        ':rustdos_kit_exo', $W3End) -join "`r`n"
-    $checkNames = ($games.Named.Count + $games.Skip.Count) -gt 0
-    $on = 0; $installed = 0; $added = 0; $off = @(); $seen = @{}
-    $all = @(Get-ChildItem -LiteralPath $root -Directory); $i = 0
-    if ($GameFolder) { $all = @(Get-Item -LiteralPath $GameFolder) }   # one game (Windows 98 Game Launcher's Properties)
-    foreach ($dir in $all) {
-        $i++; Say-Progress $i $all.Count
-        $seen[$dir.Name] = $true
-        if ($checkNames) { $seen[(Get-DosName $dir.FullName)] = $true }
-        $bat = Get-ChildItem -LiteralPath $dir.FullName -Filter '*).bat' -File | Select-Object -First 1
-        if (-not $bat) { continue }
-        $t = [IO.File]::ReadAllText($bat.FullName, $Latin1)
-        # The .bat without the kit's block
-        $plain = [regex]::Replace($t, '(?ms)^' + [regex]::Escape($W3Begin) + '.*?^' + [regex]::Escape($W3End) + '\r?\n', '')
-        $hooked = $plain -ne $t
-        $want = (Test-Path -LiteralPath (Join-Path $dir.FullName 'dosbox.conf')) -and (Test-DosWanted $games $dir.FullName) -and
-                ($plain -match '^@echo off[ \t]*\r?\n')
-        if ($want) {
-            $newT = [regex]::new('^@echo off[ \t]*\r?\n').Replace($plain, [Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value + $block + "`r`n" }, 1)
-            if ($newT -ne $t) { [IO.File]::WriteAllText($bat.FullName, $newT, $Latin1) }
-            if (-not $hooked) { $added++ }
-            $on++
-            if (Test-Path -LiteralPath (Join-Path $exo "eXoWin3x\$($dir.Name)")) { $installed++ }
-        } elseif ($hooked) {
-            [IO.File]::WriteAllText($bat.FullName, $plain, $Latin1)
-            $off += $dir.Name
-        }
-    }
-    foreach ($n in @($games.Named.Keys) + @($games.Skip.Keys)) {
-        if (-not $GameFolder -and -not $seen[$n]) { Say "$n : no such game in eXoWin3x (check the name in win3x-games.txt)" Yellow }
-    }
-    if ($GameFolder) { Say-OneGame $all[0].Name $on; exit 0 }
-    if ($off.Count -le 20) { foreach ($n in $off) { Say "$n : back to DOSBox" } }
-    Say ''
-    Say ("{0} eXoWin3x games start in Rust-DOS ({1} installed now; the rest will when installed). {2} newly switched on, {3} switched off." -f $on, $installed, $added, $off.Count) Cyan
-    exit 0
-}
-
-# ----------------------------------------------------------------- apply ----
-if ($Command -eq 'apply') {
-    $exo = Get-ExoFolder
-    $launchRoot = Join-Path $exo 'eXoWin9x\!win9x'
-    if (-not (Test-Path -LiteralPath $launchRoot)) { throw "Not an eXoWin9x eXo folder: $exo (check exo= in kit.ini)" }
-    $games = Read-GamesList
-    $kitPs = Join-Path $Kit 'kit.ps1'
-    $hook = "@echo off`r`n" +
-            "rem $Marker`: this game plays in Rust-DOS's built-in Windows (hold Shift at launch for eXo's way).`r`n" +
-            "rem games.txt in $Kit decides which games (Windows 98 Game Launcher: a game's Properties > Plays in).`r`n" +
-            "powershell -NoProfile -ExecutionPolicy Bypass -File `"$kitPs`" play `"%~dp0.`"`r`n" +
-            "if not errorlevel 1 (set launcher=QUIT& goto :eof)`r`n" +
-            "if not errorlevel 2 goto exo`r`n" +
-            "rem Not installed yet: install it with eXo's Install.bat, then play it in Rust-DOS.`r`n" +
-            "`"%~dp0..\..\..\..\util\setconsole.exe`" /reset`r`n" +
-            "setlocal`r`n" +
-            "pushd `"%~dp0.`"`r`n" +
-            "call Install.bat`r`n" +
-            "popd`r`n" +
-            "endlocal`r`n" +
-            "cd /d `"%~dp0.`"`r`n" +
-            "`"%~dp0..\..\..\..\util\setconsole.exe`" /minimize`r`n" +
-            "powershell -NoProfile -ExecutionPolicy Bypass -File `"$kitPs`" play `"%~dp0.`"`r`n" +
-            "if not errorlevel 1 (set launcher=QUIT& goto :eof)`r`n" +
-            ":exo`r`n" +
-            "if exist `"%~dp0exception-exo.bat`" call `"%~dp0exception-exo.bat`"`r`n"
-    $bootsW98 = '(?im)^\s*imgmount\s+c\s+\S*x98\\W98-C\.vhd\s*$'
-    $on = 0; $installed = 0; $added = 0; $off = @(); $seen = @{}
-
-    $all = @(Get-ChildItem -LiteralPath $launchRoot -Directory | Get-ChildItem -Directory); $i = 0
-    if ($GameFolder) { $all = @(Get-Item -LiteralPath $GameFolder) }   # one game (Windows 98 Game Launcher's Properties)
-    foreach ($dir in $all) {
-        $i++; Say-Progress $i $all.Count
-        $name = $dir.Name; $seen[$name] = $true
-        $exc = Join-Path $dir.FullName 'exception.bat'
-        $orig = Join-Path $dir.FullName 'exception-exo.bat'
-        $conf = Join-Path $dir.FullName 'Play.conf'
-        $hooked = (Test-Path -LiteralPath $exc) -and ([IO.File]::ReadAllText($exc).Contains($Marker))
-        $want = (Test-Wanted $games $name) -and (Test-Path -LiteralPath $conf) -and
-                ([IO.File]::ReadAllText($conf) -match $bootsW98)
-        if ($want) {
-            if (-not $hooked) {
-                # eXo's own exception.bat (the 86Box/DOSBox-X menu) is kept for Shift and for the fallback
-                if (Test-Path -LiteralPath $exc) { Move-Item -LiteralPath $exc -Destination $orig -Force }
-                $added++
-            }
-            if (-not $hooked -or [IO.File]::ReadAllText($exc) -ne $hook) { [IO.File]::WriteAllText($exc, $hook, $Utf8) }
-            $on++
-            $g = Read-PlayConf $dir.FullName $exo
-            if (-not $g.Why) { $installed++ }
-            if ($games.Named.Contains($name)) {
-                if ($g.Why) { Say "$name : on, but plays eXo's way for now: $($g.Why)" Yellow } else { Say "$name : Rust-DOS" Green }
-            }
-        } elseif ($hooked) {
-            Remove-Item -LiteralPath $exc
-            if (Test-Path -LiteralPath $orig) { Move-Item -LiteralPath $orig -Destination $exc }
-            $off += $name
-        }
-    }
-    foreach ($n in @($games.Named.Keys) + @($games.Skip.Keys)) {
-        if (-not $GameFolder -and -not $seen[$n]) { Say "$n : no such game in eXo (check the name in games.txt)" Yellow }
-    }
-    if ($GameFolder) { Say-OneGame $all[0].Name $on; exit 0 }
-    foreach ($n in $off) { Say "$n : back to eXo's way" }
-    Say ''
-    Say ("{0} games start in Rust-DOS ({1} installed now; the rest will when installed). {2} newly switched on, {3} switched off." -f $on, $installed, $added, $off.Count) Cyan
 }

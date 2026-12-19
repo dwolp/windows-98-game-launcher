@@ -114,10 +114,6 @@ pub struct St {
     music: Mutex<HashMap<String, Arc<MusicIndex>>>,
     flags: Mutex<HashMap<String, (bool, bool)>>,
     icons: Mutex<HashMap<(String, u32), Option<Arc<Vec<u8>>>>>,
-    apply: Mutex<(bool, String)>,
-    apply_queue: Mutex<Vec<String>>,
-    /// the kit's apply as it goes: collection, games done, games in all, and each finished one's summary
-    apply_prog: Mutex<(String, usize, usize, Vec<String>)>,
     files: Mutex<()>,
     watchers: AtomicUsize,
     claimed: Mutex<HashSet<u32>>,
@@ -166,13 +162,6 @@ fn list_file(key: &str) -> &'static str {
         _ => "win3x-games.txt",
     }
 }
-fn apply_cmd(key: &str) -> &'static str {
-    match key {
-        "w9x" => "apply",
-        "dos" => "dosapply",
-        _ => "w3apply",
-    }
-}
 
 macro_rules! re {
     ($name:ident, $pat:expr) => {
@@ -203,9 +192,6 @@ pub fn init(home: PathBuf, readonly: bool) {
         music: Mutex::new(HashMap::new()),
         flags: Mutex::new(HashMap::new()),
         icons: Mutex::new(HashMap::new()),
-        apply: Mutex::new((false, String::new())),
-        apply_queue: Mutex::new(vec![]),
-        apply_prog: Mutex::new((String::new(), 0, 0, vec![])),
         files: Mutex::new(()),
         watchers: AtomicUsize::new(0),
         claimed: Mutex::new(HashSet::new()),
@@ -243,8 +229,7 @@ fn paths_from_settings() -> Paths {
 ///   C: drives, with their saves). The old folder is only read.
 /// - what's still missing comes from kit\defaults (a fresh kit.ini, games lists with *)
 /// - kit.ini's rustdos= says where Rust-DOS is (kit.ps1 reads it)
-/// - the hooks in eXo's games name kit.ps1 by its full path: when the kit is somewhere new (moved
-///   from exo-kit\, or this folder was moved), each collection's games get them again
+/// - the hooks older versions put in eXo's game files are taken out once (remove_hooks)
 fn ensure_kit() {
     let k = st().home.join("kit");
     let rd = rustdos();
@@ -260,12 +245,74 @@ fn ensure_kit() {
     if !ini.get("rustdos").is_some_and(|v| same_path(Path::new(v), &rd)) {
         let _ = edit_kit_ini("rustdos", &pstr(&rd));
     }
-    if !ini.get("kitdir").is_some_and(|v| same_path(Path::new(v), &k)) {
-        for key in coll_paths().keys() {
-            run_apply(key);
-        }
-        let _ = edit_kit_ini("kitdir", &pstr(&k));
+    if !ini.get("hooks").is_some_and(|v| v == "removed") {
+        std::thread::spawn(|| {
+            if remove_hooks() {
+                let _ = edit_kit_ini("hooks", "removed");
+            }
+        });
     }
+}
+
+/// Until 2026-12-20 the kit hooked every eXo game's start in eXo's own files (an exception.bat in
+/// eXoDOS and eXoWin9x launch folders, eXo's own kept as exception-exo.bat; a block in eXoWin3x launch
+/// .bats), so other launchers started games in Rust-DOS too. This desktop decides by itself now, so the
+/// files go back to eXo's own bytes. True when every collection went through without an error.
+fn remove_hooks() -> bool {
+    let mut ok = true;
+    let restore_exception = |dir: &Path| -> std::io::Result<()> {
+        let exc = dir.join("exception.bat");
+        if hooked(&exc) {
+            std::fs::remove_file(&exc)?;
+            let kept = dir.join("exception-exo.bat");
+            if kept.is_file() {
+                std::fs::rename(&kept, &exc)?;
+            }
+        }
+        Ok(())
+    };
+    let subdirs = |d: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default()
+    };
+    for (key, root) in coll_paths() {
+        let root = PathBuf::from(root);
+        let dirs: Vec<PathBuf> = match key {
+            "dos" => subdirs(&root.join("eXoDOS").join("!dos")),
+            "w9x" => subdirs(&root.join("eXoWin9x").join("!win9x")).iter().flat_map(|y| subdirs(y)).collect(),
+            _ => subdirs(&root.join("eXoWin3x").join("!win3x")),
+        };
+        for d in dirs {
+            let r = if key == "w3x" { unhook_w3x_bats(&d) } else { restore_exception(&d) };
+            ok &= r.is_ok();
+        }
+    }
+    ok
+}
+
+/// An eXoWin3x launch folder's .bat without the kit's block ("rem eXo + Rust-DOS kit: ..." up to and
+/// with the line "rem end of eXo + Rust-DOS kit"), byte for byte as eXo made it
+fn unhook_w3x_bats(dir: &Path) -> std::io::Result<()> {
+    let begin = format!("rem {MARKER}:").into_bytes();
+    let end = format!("rem end of {MARKER}").into_bytes();
+    let find = |h: &[u8], n: &[u8], from: usize| h.get(from..).and_then(|t| t.windows(n.len()).position(|w| w == n)).map(|i| i + from);
+    for e in std::fs::read_dir(dir)?.flatten() {
+        let p = e.path();
+        if !name_of(&p).to_lowercase().ends_with(").bat") {
+            continue;
+        }
+        let b = std::fs::read(&p)?;
+        let (Some(a), Some(z)) = (find(&b, &begin, 0), find(&b, &end, 0)) else { continue };
+        if z < a || (a > 0 && b[a - 1] != b'\n') {
+            continue;
+        }
+        let mut stop = z + end.len();
+        while stop < b.len() && b[stop] != b'\n' {
+            stop += 1;
+        }
+        let out = [&b[..a], b.get(stop + 1..).unwrap_or(&[])].concat();
+        std::fs::write(&p, out)?;
+    }
+    Ok(())
 }
 
 /// Files and folders of `from` that `to` doesn't have, copied (what's there already stays)
@@ -395,8 +442,8 @@ fn save_coll_paths(m: &HashMap<&'static str, String>) -> std::io::Result<()> {
     write_settings(vec![("collections", Value::Object(obj))])
 }
 
-/// Rust-DOS's folder was just set: the kit gets the collections it doesn't have (and puts its hooks
-/// in), and settings.json gets the ones only the kit had.
+/// Rust-DOS's folder was just set: the kit gets the collections it doesn't have, and settings.json
+/// gets the ones only the kit had.
 fn sync_kit_collections() {
     if !kit_ok() {
         return;
@@ -417,9 +464,7 @@ fn sync_kit_collections() {
             }
             None => {
                 if let Some(v) = mine.get(key) {
-                    if edit_kit_ini(kit_key(key), v).is_ok() {
-                        run_apply(key);
-                    }
+                    let _ = edit_kit_ini(kit_key(key), v);
                 }
             }
         }
@@ -1403,20 +1448,25 @@ fn list_extras(g: &Game, sub: &str) -> Option<Value> {
 }
 
 // ------------------------------------------- where a game plays (the kit)
-// Mirrors kit\kit.ps1: a game goes to Rust-DOS when the kit's hook is in place
-// and its games list wants it; otherwise eXo starts it in DOSBox(-X).
+// Each collection has a default (kit.ini exoin= / exodosin= / exowin3xin=: rustdos or exo), and its
+// games list can set a game the other way: +Name plays in Rust-DOS, -Name eXo's way. "Name | settings"
+// only gives Rust-DOS settings; a * line (from older lists) means nothing now. At Play the desktop runs
+// the kit (Rust-DOS) or eXo's own launch .bat (eXo's way); nothing in eXo's files is changed.
 
 const MARKER: &str = "eXo + Rust-DOS kit";
 re!(BOOTS_W98, r"(?im)^\s*imgmount\s+c\s+\S*x98\\W98-C\.vhd\s*$");
 
 struct KitList {
-    all: bool,
+    /// -Name: eXo's way
     skip: HashSet<String>,
+    /// +Name: Rust-DOS
+    plus: HashSet<String>,
+    /// Name | settings (also +Name | ..., -Name | ...): the game's Rust-DOS settings
     named: HashMap<String, String>,
 }
 
 fn read_list(c: &str) -> KitList {
-    let mut lst = KitList { all: false, skip: HashSet::new(), named: HashMap::new() };
+    let mut lst = KitList { skip: HashSet::new(), plus: HashSet::new(), named: HashMap::new() };
     let Ok(t) = read_text(&kit().join(list_file(c))) else { return lst };
     for l in t.lines() {
         let l = l.trim();
@@ -1424,11 +1474,19 @@ fn read_list(c: &str) -> KitList {
             continue;
         }
         if l == "*" {
-            lst.all = true;
-        } else if let Some(r) = l.strip_prefix('-') {
-            lst.skip.insert(r.trim().to_string());
+            continue;
         } else {
             let (name, extra) = l.split_once('|').unwrap_or((l, ""));
+            let name = name.trim();
+            let name = if let Some(n) = name.strip_prefix('+') {
+                lst.plus.insert(n.trim().to_string());
+                n
+            } else if let Some(n) = name.strip_prefix('-') {
+                lst.skip.insert(n.trim().to_string());
+                n
+            } else {
+                name
+            };
             let ex: Vec<&str> = extra.split(';').map(str::trim).filter(|x| !x.is_empty()).collect();
             lst.named.insert(name.trim().to_string(), ex.join("\n"));
         }
@@ -1451,32 +1509,35 @@ fn kit_names(g: &Game) -> Vec<String> {
 }
 
 fn kit_state(g: &Game) -> Map<String, Value> {
-    kit_state_in(g, &read_list(&g.c))
+    kit_state_in(g, &read_list(&g.c), coll_rust_default(&kit_ini(), &g.c))
 }
 
 /// kit_state with the game's kit list already read (the games list reads each once, not once a game)
-fn kit_state_in(g: &Game, lst: &KitList) -> Map<String, Value> {
+/// and its collection's default (rust: Rust-DOS)
+fn kit_state_in(g: &Game, lst: &KitList, rust: bool) -> Map<String, Value> {
     let folder = PathBuf::from(parent(&g.app));
     let names = kit_names(g);
-    let skipped = names.iter().any(|n| lst.skip.contains(n));
+    let own = if names.iter().any(|n| lst.plus.contains(n)) {
+        Some(true)
+    } else if names.iter().any(|n| lst.skip.contains(n)) {
+        Some(false)
+    } else {
+        None
+    };
     let entry = names.iter().find(|n| lst.named.contains_key(*n));
-    let wanted = !skipped && (lst.all || entry.is_some());
+    let wanted = own.unwrap_or(rust);
     let extra = entry.map(|e| lst.named[e].clone()).unwrap_or_default();
     // "builtin" and "win98" are left from when there was a Windows 98 mode
     let settings: Vec<&str> = extra.split('\n').filter(|s0| !s0.is_empty() && *s0 != "builtin" && *s0 != "win98").collect();
-    let (hk, can) = match g.c.as_str() {
-        "w9x" => (
-            hooked(&folder.join("exception.bat")),
-            std::fs::read(folder.join("Play.conf"))
-                .map(|b| BOOTS_W98.is_match(&String::from_utf8_lossy(&b).replace("\r\n", "\n")))
-                .unwrap_or(false),
-        ),
-        "dos" => (hooked(&folder.join("exception.bat")), true),
-        _ => (hooked(Path::new(&g.app)), true),
-    };
+    // an eXoWin9x game needs eXo's DOSBox-X setup with its Windows 98 (Play.conf) for the kit
+    let can = g.c != "w9x"
+        || std::fs::read(folder.join("Play.conf"))
+            .map(|b| BOOTS_W98.is_match(&String::from_utf8_lossy(&b).replace("\r\n", "\n")))
+            .unwrap_or(false);
     let mut m = Map::new();
     m.insert("wanted".into(), json!(wanted));
-    m.insert("hooked".into(), json!(hk));
+    m.insert("own".into(), json!(own.is_some())); // the game's own choice, not its collection's
+    m.insert("collRust".into(), json!(rust));
     m.insert("can".into(), json!(can));
     m.insert("settings".into(), json!(settings.join("; ")));
     m
@@ -1510,13 +1571,11 @@ fn runs_in_with(g: &Game, inst: bool, cx: &mut RunsCtx) -> &'static str {
     if !inst {
         return "";
     }
-    if coll_exo_way_in(&cx.ini, &g.c) {
-        return "exo";
-    }
+    let rust = coll_rust_default(&cx.ini, &g.c);
     let lst = cx.lists.entry(g.c.clone()).or_insert_with(|| read_list(&g.c));
-    let k = kit_state_in(g, lst);
+    let k = kit_state_in(g, lst, rust);
     let b = |n: &str| k[n].as_bool().unwrap_or(false);
-    if !(b("wanted") && b("hooked") && b("can")) {
+    if !(b("wanted") && b("can") && kit_ok()) {
         return "exo";
     }
     if g.c == "w9x" { "rb" } else { "rd" }
@@ -1525,7 +1584,7 @@ fn runs_in_with(g: &Game, inst: bool, cx: &mut RunsCtx) -> &'static str {
 // ------------------------------------------- which emulator eXo's own way starts
 // As eXo's scripts decide it: eXoDOS's launch.bat looks the game up in util\dosbox.txt, eXoWin9x's
 // game .bat in util\win9x.txt (a launcher: 9xlaunch*.bat), eXoWin3x's game .bat names its DOSBox.
-// eXo's own exception.bat (kept as exception-exo.bat under the kit's hook) can offer more.
+// eXo's own exception.bat can offer more (exception-exo.bat: where an old kit's hook had put it).
 
 re!(EXO_DOSBOX, r#"(?i)\\dosbox\\(?:([^\\"%\r\n]+)\\)?dosbox(?:-x)?\.exe"#);
 re!(EXO_LAUNCHER, r"(?i)set\s+launcher=([A-Za-z0-9_]+\.bat)");
@@ -1565,7 +1624,7 @@ fn exo_index(cx: &mut RunsCtx, f: PathBuf, name: &str) -> Option<String> {
     Some(hit.split_once(':').map(|(_, v)| v.trim().to_string()).unwrap_or_default())
 }
 
-/// eXo's own exception.bat for the game, if it has one (not the kit's hook)
+/// eXo's own exception.bat for the game, if it has one (not an old kit's hook)
 fn exo_exception(folder: &Path) -> Option<String> {
     let kept = folder.join("exception-exo.bat");
     let own = folder.join("exception.bat");
@@ -1659,182 +1718,43 @@ fn exo_build(g: &Game, cx: &mut RunsCtx) -> String {
     out.join(" or ")
 }
 
-/// Change the game's line(s) in its kit list, the way a person would.
+/// Change the game's line in its kit list, the way a person would: +Name when it plays in Rust-DOS
+/// against its collection's default, -Name when it plays eXo's way against it, a plain Name when it
+/// only has settings; no line when it has neither.
 fn edit_list(g: &Game, rust: bool, settings: Option<&str>) -> std::io::Result<()> {
     let c = g.c.as_str();
     let f = kit().join(list_file(c));
-    let data = std::fs::read(&f)?;
+    let data = std::fs::read(&f).unwrap_or_default();
     let bom = data.starts_with(b"\xef\xbb\xbf");
     let raw = String::from_utf8_lossy(if bom { &data[3..] } else { &data }).into_owned();
     let nl = if raw.contains("\r\n") { "\r\n" } else { "\n" };
     let names = kit_names(g);
     let key = if c == "w9x" { names[0].clone() } else { names[1].clone() };
-    let lst = read_list(c);
-    let is_skip = |l: &str| {
-        let s0 = l.trim();
-        s0.starts_with('-') && names.iter().any(|n| n == s0[1..].trim())
+    // the game's settings: the new ones, or what its line has now
+    let old = read_list(c);
+    let set = match settings {
+        Some(x) if c == "w9x" => x.split(';').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+        _ => names.iter().find_map(|n| old.named.get(n)).map(|x| x.replace('\n', "; ")).unwrap_or_default(),
     };
-    let mut out: Vec<String> = vec![];
-    let mut entry_at: Option<usize> = None;
-    for l in raw.lines() {
-        let s0 = l.trim();
-        if is_skip(l) {
-            if !rust {
-                out.push(l.to_string());
-            }
-            continue;
+    let is_game = |l: &str| {
+        let t = l.trim();
+        if t.is_empty() || t.starts_with('#') || t == "*" {
+            return false;
         }
-        if !s0.is_empty() && !s0.starts_with('#') && s0 != "*" && names.iter().any(|n| n == s0.split('|').next().unwrap_or("").trim()) {
-            entry_at = Some(out.len());
-        }
-        out.push(l.to_string());
-    }
-    if !rust && !out.iter().any(|l| is_skip(l)) {
-        out.push(format!("-{}", names[0]));
-    }
-    let mut extra: Option<String> = None;
-    if c == "w9x" {
-        if let Some(set) = settings {
-            let parts: Vec<&str> = set.split(';').map(str::trim).filter(|x| !x.is_empty()).collect();
-            extra = Some(parts.join("; "));
-        }
-    }
-    if let Some(ex) = extra {
-        let line = if ex.is_empty() { key.clone() } else { format!("{key} | {ex}") };
-        if let Some(i) = entry_at {
-            if !ex.is_empty() || !lst.all {
-                out[i] = line;
-            } else {
-                out.remove(i);
-            }
-        } else if !ex.is_empty() || (rust && !lst.all) {
-            out.push(line);
-        }
-    } else if rust && !lst.all && entry_at.is_none() {
-        out.push(key);
-    }
+        let n = t.trim_start_matches(['+', '-']).split('|').next().unwrap_or("").trim();
+        names.iter().any(|x| x == n)
+    };
+    let mut out: Vec<String> = raw.lines().filter(|l| !is_game(l)).map(String::from).collect();
+    let sign = if rust == coll_rust_default(&kit_ini(), c) { "" } else if rust { "+" } else { "-" };
+    let line = match (sign, set.is_empty()) {
+        ("", true) => None,
+        (sg, true) => Some(format!("{sg}{key}")),
+        (sg, false) => Some(format!("{sg}{key} | {set}")),
+    };
+    out.extend(line);
     let mut bytes = if bom { b"\xef\xbb\xbf".to_vec() } else { vec![] };
     bytes.extend((out.join(nl) + nl).as_bytes());
     std::fs::write(&f, bytes)
-}
-
-/// The kit's apply for that collection (kit.ps1 apply, dosapply or w3apply), hidden.
-/// Applies wait in a queue, one at a time (Setup adds several collections in a row).
-fn run_apply(c: &str) {
-    queue_apply(c.to_string());
-}
-
-/// The kit's apply for one game only (its launch folder), after Properties changed it
-fn run_apply_game(g: &Game) {
-    queue_apply(format!("{}\n{}", g.c, parent(&g.app)));
-}
-
-/// A queue entry is a collection key, or "key\nlaunch folder" for one game
-fn queue_apply(entry: String) {
-    {
-        let mut q = st().apply_queue.lock().unwrap();
-        let (c, _) = entry.split_once('\n').unwrap_or((&entry, ""));
-        // a whole-collection apply waiting already covers the game
-        if !q.iter().any(|x| *x == entry || x == c) {
-            q.push(entry.clone());
-        }
-        let mut a = st().apply.lock().unwrap();
-        if a.0 {
-            return; // the one running takes it next
-        }
-        *a = (true, String::new());
-        *st().apply_prog.lock().unwrap() = (String::new(), 0, 0, vec![]);
-    }
-    std::thread::spawn(|| {
-        use std::os::windows::process::CommandExt;
-        let mut errs: Vec<String> = vec![];
-        loop {
-            let next = {
-                let mut q = st().apply_queue.lock().unwrap();
-                if q.is_empty() {
-                    *st().apply.lock().unwrap() = (false, errs.join("\n"));
-                    return;
-                }
-                q.remove(0)
-            };
-            {
-                let mut pr = st().apply_prog.lock().unwrap();
-                pr.0 = next.clone();
-                pr.1 = 0;
-                pr.2 = 0;
-            }
-            let (key, game) = next.split_once('\n').unwrap_or((&next, ""));
-            let mut cmd = std::process::Command::new("powershell");
-            cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(kit().join("kit.ps1")).arg(apply_cmd(key));
-            if !game.is_empty() {
-                cmd.arg(game);
-            }
-            let child = cmd
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .creation_flags(0x0800_0000)
-                .spawn();
-            let mut child = match child {
-                Ok(c) => c,
-                Err(e) => {
-                    errs.push(e.to_string());
-                    continue;
-                }
-            };
-            // stderr on its own thread, so neither pipe can fill up and stop the kit
-            let err_pipe = child.stderr.take();
-            let err_thread = std::thread::spawn(move || {
-                let mut s = String::new();
-                if let Some(mut p) = err_pipe {
-                    let _ = std::io::Read::read_to_string(&mut p, &mut s);
-                }
-                s
-            });
-            // "progress N/TOTAL" lines move the progress window; the rest is the kit's report
-            let mut out = vec![];
-            if let Some(p) = child.stdout.take() {
-                for line in std::io::BufRead::lines(std::io::BufReader::new(p)).map_while(Result::ok) {
-                    if let Some((d, n)) = line.strip_prefix("progress ").and_then(|x| x.split_once('/')) {
-                        let mut pr = st().apply_prog.lock().unwrap();
-                        pr.1 = d.trim().parse().unwrap_or(pr.1);
-                        pr.2 = n.trim().parse().unwrap_or(pr.2);
-                    } else if !line.trim().is_empty() {
-                        out.push(line);
-                    }
-                }
-            }
-            let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-            let err_text = err_thread.join().unwrap_or_default();
-            if ok {
-                // the kit's last line says how many games start in Rust-DOS
-                if let Some(l) = out.last() {
-                    st().apply_prog.lock().unwrap().3.push(format!("{}: {}", coll_short(&next), l.trim()));
-                }
-            } else {
-                let e = if err_text.trim().is_empty() { out.join("\n") } else { err_text };
-                let e = e.trim().to_string();
-                let n = e.chars().count();
-                errs.push(e.chars().skip(n.saturating_sub(600)).collect());
-            }
-        }
-    });
-}
-
-fn coll_short(key: &str) -> &'static str {
-    match key.split('\n').next().unwrap_or(key) {
-        "w9x" => "eXoWin9x",
-        "dos" => "eXoDOS",
-        _ => "eXoWin3x",
-    }
-}
-
-/// The progress window's question: is the kit switching games, and how far has it got?
-fn apply_status() -> Value {
-    let (busy, error) = st().apply.lock().unwrap().clone();
-    let (coll, done, total, summaries) = st().apply_prog.lock().unwrap().clone();
-    let queue: Vec<String> = st().apply_queue.lock().unwrap().iter().map(|k| coll_short(k).to_string()).collect();
-    json!({"busy": busy, "error": error, "coll": if coll.is_empty() { "" } else { coll_short(&coll) },
-           "done": done, "total": total, "queue": queue, "summaries": summaries})
 }
 
 // ------------------------------------------------------------- notices
@@ -1948,7 +1868,7 @@ fn setup_info() -> Value {
 /// Right-click > Play in Rust-DOS for a game that goes eXo's way: the kit's own play step, as the
 /// game's hook would run it, told to skip the games lists (EXOKIT_RUSTDOS=1). Nothing in eXo's
 /// folders changes; the kit makes the game's Rust-DOS profile the first time, as usual.
-fn play_in_rustdos(g: &Game) -> Result<(), String> {
+fn play_in_rustdos(g: &Game, fallback: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     if !kit_ok() || !rustdos().join("rust-dos.exe").is_file() {
         return Err("Rust-DOS isn't set up: show where it is in Control Panel > Games Setup > Folders.".into());
@@ -1968,13 +1888,12 @@ fn play_in_rustdos(g: &Game) -> Result<(), String> {
         .arg(&kit_ps)
         .arg(cmd)
         .arg(format!("{folder}\\."))
-        .env("EXOKIT_RUSTDOS", "1")
-        .env_remove("EXOKIT_EXOWAY")
         .current_dir(&folder)
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn()
         .map_err(|e| format!("Couldn't run the eXo + Rust-DOS kit: {e}"))?;
     let (title, log) = (g.t.clone(), kit().join("play-log.txt"));
+    let (exo_bat, args) = (g.app.clone(), g.args.clone());
     let err_file = kit().join("last-error.txt");
     let t0 = SystemTime::now();
     std::thread::spawn(move || {
@@ -1995,6 +1914,14 @@ fn play_in_rustdos(g: &Game) -> Result<(), String> {
         if why.is_empty() && fresh(&err_file) {
             why = read_text(&err_file).ok().and_then(|t| t.lines().nth(1).map(str::to_string)).unwrap_or_default();
         }
+        // the game's own setting sent it to Rust-DOS: when the kit can't, eXo's way starts it, and the
+        // play log says why (the desktop's balloon shows it)
+        if fallback && code == 1 {
+            write_play_log(&exo_bat, &format!("{}: eXo's way", if why.is_empty() { "the kit couldn't start it" } else { why.trim_end_matches(": eXo's way") }));
+            win::allow_foreground();
+            let _ = win::shell_open(&exo_bat, &args, &parent(&exo_bat));
+            return;
+        }
         let msg = if code == 2 {
             format!("{title} isn't installed yet. Right-click it and click Install.")
         } else if why.is_empty() {
@@ -2007,6 +1934,15 @@ fn play_in_rustdos(g: &Game) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// A line in the kit's play-log.txt, as kit.ps1 writes them: time, the game's launch folder, what happened
+fn write_play_log(app: &str, what: &str) {
+    let f = kit().join("play-log.txt");
+    let mut lines: Vec<String> = read_text(&f).map(|t| t.lines().map(String::from).collect()).unwrap_or_default();
+    lines.push(format!("{}  {}  {}", win::now_secs(), name_of(Path::new(&parent(app))), what));
+    let start = lines.len().saturating_sub(200);
+    let _ = std::fs::write(&f, lines[start..].join("\r\n") + "\r\n");
 }
 
 /// What keeps the desktop from working, for the balloon at start.
@@ -2098,13 +2034,18 @@ fn detect_collection(path: &str) -> Vec<Value> {
 /// Set name=value in kit.ini, keeping its comments, BOM and line ends.
 /// kit.ini closeonexit= (default true): Rust-DOS closes when the game ends, not at the DOS prompt.
 /// The kit applies it to eXo games; the desktop to the games added with Games Setup.
-/// kit.ini exoin= / exodosin= / exowin3xin= = exo: all that collection's games start eXo's way (the
-/// kit's hooks step aside); rustdos (or nothing): its games list decides. "dosbox" is the old word.
+/// kit.ini exoin= / exodosin= / exowin3xin=: the collection's default, exo (eXo's way) or rustdos (or
+/// nothing); a game's +Name / -Name in its games list wins. "dosbox" is the old word for exo.
 fn coll_way_key(key: &str) -> String {
     format!("{}in", kit_key(key))
 }
 fn coll_exo_way(key: &str) -> bool {
     coll_exo_way_in(&kit_ini(), key)
+}
+
+/// The collection's default: Rust-DOS (true) or eXo's way
+fn coll_rust_default(ini: &HashMap<String, String>, key: &str) -> bool {
+    !coll_exo_way_in(ini, key)
 }
 
 fn coll_exo_way_in(ini: &HashMap<String, String>, key: &str) -> bool {
@@ -2198,7 +2139,7 @@ fn set_collection(key: &str, root: &str) -> Result<(), String> {
     let mut m = coll_paths();
     m.insert(KEYS.iter().find(|k| **k == key).copied().unwrap_or("dos"), exo.clone());
     save_coll_paths(&m).map_err(|e| e.to_string())?;
-    // With Rust-DOS, its eXo + Rust-DOS kit (kit.ini) keeps the collections too, and hooks their games
+    // With Rust-DOS, its eXo + Rust-DOS kit (kit.ini) keeps the collections too
     ensure_kit();
     let kit = kit_ok();
     if kit {
@@ -2207,9 +2148,6 @@ fn set_collection(key: &str, root: &str) -> Result<(), String> {
     let left: Vec<String> = hidden().into_iter().filter(|k| k != key).collect();
     write_settings(vec![("hidden", json!(left))]).map_err(|e| e.to_string())?;
     reload_games();
-    if kit {
-        run_apply(key); // the kit's hooks in the collection's games (file edits only)
-    }
     Ok(())
 }
 
@@ -3106,7 +3044,7 @@ fn get(r: &Req) -> Resp {
                                           "fullscreen": st().full.load(Ordering::Relaxed),
                                           "startFullscreen": s0.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
                                           "stepAside": step_aside_on(), "closeOnExit": close_on_exit(), "plays": read_plays(),
-                                          "kitOk": kit_ok(), "rustdosOk": rustdos().join("rust-dos.exe").is_file(), "applying": st().apply.lock().unwrap().0,
+                                          "kitOk": kit_ok(), "rustdosOk": rustdos().join("rust-dos.exe").is_file(),
                                           "firstRun": s0.get("setupDone").and_then(Value::as_bool) != Some(true)}));
         }
         // Internet Explorer's 1998 mode: the Wayback Machine's copy of a page (web.rs). The page's frame is
@@ -3118,7 +3056,6 @@ fn get(r: &Req) -> Resp {
             return r;
         }
         "/api/setupinfo" => return Resp::json(200, setup_info()),
-        "/api/applystatus" => return Resp::json(200, apply_status()),
         "/api/info" => {
             let gl = games();
             let Some(g) = gl.get(&qid) else { return Resp::err(404, "unknown game") };
@@ -3153,12 +3090,8 @@ fn get(r: &Req) -> Resp {
             let gl = games();
             let Some(g) = gl.get(&qid).filter(|g| !is_ours(g)) else { return Resp::err(404, "not an eXo game") };
             let mut k = kit_state(g);
-            let (busy, error) = st().apply.lock().unwrap().clone();
             k.insert("runs".into(), json!(runs_in(g)));
-            k.insert("busy".into(), json!(busy));
-            k.insert("error".into(), json!(error));
             k.insert("list".into(), json!(list_file(&g.c)));
-            k.insert("exoWay".into(), json!(coll_exo_way_in(&kit_ini(), &g.c))); // the whole collection (Games Setup)
             return Resp::json(200, Value::Object(k));
         }
         "/api/extras" => {
@@ -3296,11 +3229,18 @@ fn post(r: &Req) -> Resp {
     }
     match path {
         "/api/launch" => {
-            // right-click > Play in Rust-DOS / Play eXo's Way: for this start only
+            // An eXo game plays where Plays in says (Rust-DOS: the kit; eXo's way: eXo's launch .bat);
+            // right-click > Play in Rust-DOS / Play eXo's Way pick for this start only
             let how = data.get("how").and_then(Value::as_str).unwrap_or("");
-            if how == "rustdos" {
-                if let Some(g) = gl.get(&id).filter(|g| KEYS.contains(&g.c.as_str()) && !matches!(runs_in(g), "rb" | "rd")) {
-                    return match play_in_rustdos(g) {
+            if let Some(g) = gl.get(&id).filter(|g| KEYS.contains(&g.c.as_str())) {
+                // Some(fallback): Rust-DOS, and eXo's way if the kit can't (only when it's the game's setting)
+                let rust = match how {
+                    "rustdos" => Some(false),
+                    "exo" => None,
+                    _ => matches!(runs_in(g), "rb" | "rd").then_some(true),
+                };
+                if let Some(fallback) = rust {
+                    return match play_in_rustdos(g, fallback) {
                         Ok(()) => {
                             watch_game(Some(id.clone()), None);
                             add_recent(&id);
@@ -3325,15 +3265,6 @@ fn post(r: &Req) -> Resp {
             // A launcher that starts a Rust-DOS profile: EXIT or not, as System Configuration says
             if let Some(conf) = gl.get(&id).and_then(own_profile) {
                 let _ = set_conf_exit(&conf, close_on_exit());
-            }
-            // eXo's games can carry the hooks of an eXo + Rust-DOS kit (put there by another desktop, or
-            // its bats). Without Rust-DOS here, the kit is told to send them eXo's way, as Shift does.
-            if gl.get(&id).is_some_and(|g| KEYS.contains(&g.c.as_str())) {
-                if kit_ok() && how != "exo" {
-                    std::env::remove_var("EXOKIT_EXOWAY");
-                } else {
-                    std::env::set_var("EXOKIT_EXOWAY", "1");
-                }
             }
             // Like a double-click in Explorer, started in the program's own folder.
             win::allow_foreground();
@@ -3396,7 +3327,6 @@ fn post(r: &Req) -> Resp {
             if let Err(e) = edit_list(g, rust, set) {
                 return Resp::err(500, format!("OSError: {e}"));
             }
-            run_apply_game(g); // only this game: the rest of its collection is as it was
             Resp::json(200, json!({"ok": true}))
         }
         "/api/openfile" => {

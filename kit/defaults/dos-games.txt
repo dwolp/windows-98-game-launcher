@@ -1,18 +1,14 @@
-# Which eXoDOS games start in Rust-DOS. Windows 98 Game Launcher changes it: a game's Properties > Plays in.
+# eXoDOS games that play differently from the collection's default. Windows 98 Game Launcher
+# changes it: a game's Properties > Plays in.
 #
-#   *            every eXoDOS game, including ones you install later
-#   -Name        never this game: it plays in eXo's DOSBox
-#   Name         this game (only needed without *)
+#   +Name        this game plays in Rust-DOS, whatever the collection's default
+#   -Name        this game plays eXo's way, whatever the collection's default
 #
-# Names are eXo's, as in LaunchBox, with the year ("DOOM (1993)"), or the
-# game's folder name in eXoDOS\!dos ("DOOM").
-# Hold Shift while a game starts to play it in eXo's DOSBox that time.
+# The collection's default is in kit.ini (exodosin=rustdos or exo; Games Setup in Control Panel
+# sets it). Right-click a game in the launcher to play it the other way once.
+#
+# Names are eXo's, with the year ("DOOM (1993)"), or the game's folder name in eXoDOS\!dos ("DOOM").
 #
 # The first time a game starts, Rust-DOS turns eXo's DOSBox setup for it into a
 # Rust-DOS game profile, used from then on. Change its settings in Rust-DOS
 # while it plays (F2 saves them to the profile).
-
-*
-
-# Games that don't work well in Rust-DOS go here, e.g.
-# -Some Game (1992)

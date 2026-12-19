@@ -1,23 +1,17 @@
-# Which eXoWin9x games start in Rust-DOS. Windows 98 Game Launcher changes it: a game's Properties > Plays in.
+# eXoWin9x games that play differently from the collection's default, and Rust-DOS settings
+# for games. Windows 98 Game Launcher changes it: a game's Properties > Plays in.
 #
-#   *            every game that can (eXo has a DOSBox-X setup for it with its
-#                Windows 98), including ones you install later
-#   -Name        never this game: it plays eXo's way
-#   Name         this game (only needed without *)
-#   Name | a=b   ...with Rust-DOS settings for it, separated by ;
+#   +Name        this game plays in Rust-DOS, whatever the collection's default
+#   -Name        this game plays eXo's way, whatever the collection's default
+#   Name | a=b   Rust-DOS settings for the game, separated by ; (+Name | a=b also works)
 #
-# Names are eXo's, as in its game folders, with the year.
-# A game that isn't installed yet is installed by eXo first, then starts in Rust-DOS.
-# Hold Shift while a game starts to play it eXo's way that time.
+# The collection's default is in kit.ini (exoin=rustdos or exo; Games Setup in Control Panel
+# sets it). Right-click a game in the launcher to play it the other way once.
+#
+# Names are eXo's, as in its game folders, with the year. Only games eXo has a DOSBox-X setup
+# for with its Windows 98 can play in Rust-DOS.
 #
 # Games start in Rust-DOS's built-in Windows. Settings for it:
 #   Name | shortcut=Streets of SimCity   which program, when eXo's game has several
 #   Name | run=D:\Game\GAME.EXE    start this program instead
 #   Name | win32_depth=8            256 colours, for a game that asks for them
-
-*
-
-# Games that don't work well in Rust-DOS go here, e.g.
-# -Some Game (1997)
-
-# Per-game settings:

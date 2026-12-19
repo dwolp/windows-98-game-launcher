@@ -93,7 +93,7 @@ const cmpN = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }
 
 async function loadGames() {
   const data = await api("/api/games");
-  ALL = data.games; ratingMean = 0; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk; APPLYING = !!data.applying;
+  ALL = data.games; ratingMean = 0; RECENT = data.recent; COLLS = data.collections; SCALE = data.scale || 1; PROBLEMS = data.problems || []; FULLSCREEN = !!data.fullscreen; START_FULL = !!data.startFullscreen; STEP_ASIDE = data.stepAside === true; CLOSE_ON_EXIT = data.closeOnExit !== false; KIT_OK = !!data.kitOk; RUSTDOS_OK = !!data.rustdosOk;
   PLAYS = data.plays || {};
   FIRST_RUN = !!data.firstRun;
   for (const [k, n] of COLLS) COLL_NAME[k] = n;
@@ -2945,7 +2945,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Full screen: the Tauri window does it itself (and remembers it for the next start); in Edge the page asks the browser.
-let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, KIT_OK = false, RUSTDOS_OK = false, APPLYING = false;
+let FULLSCREEN = false, START_FULL = false, STEP_ASIDE = false, CLOSE_ON_EXIT = true, KIT_OK = false, RUSTDOS_OK = false;
 const isFullScreen = () => (window.NATIVE98 ? FULLSCREEN : !!document.fullscreenElement);
 async function toggleFullScreen() {
   closeMenus();
@@ -3015,16 +3015,16 @@ function rustTab(g, W) {
       p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div>Plays in: <b class="now">${esc(RUNS_TEXT({ ...g, r: k.runs }) || "(not installed)")}</b></div></div>
         <div class="etched" style="margin:10px 0"></div>
         <fieldset><legend>Start this game in</legend>
-          <label><input type="radio" name="rd" value="1" ${k.wanted && !k.exoWay ? "checked" : ""} ${k.can && !k.exoWay ? "" : "disabled"}> <span><u>R</u>ust-DOS</span></label>
-          <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted && !k.exoWay ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
-          ${k.exoWay ? `<div class="hint">Every ${esc({ dos: "eXoDOS", w9x: "eXoWin9x", w3x: "eXoWin3x" }[g.c] || "")} game plays eXo's way, as set in Games Setup (Control Panel). Set the collection back to Rust-DOS there to choose game by game.</div>`
-            : k.can ? "" : `<div class="hint">eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS.</div>`}
+          <label><input type="radio" name="rd" value="1" ${k.wanted && k.can ? "checked" : ""} ${k.can ? "" : "disabled"}> <span><u>R</u>ust-DOS</span></label>
+          <label style="margin-top:5px"><input type="radio" name="rd" value="0" ${k.wanted && k.can ? "" : "checked"}> <span><u>${esc(exoName.slice(0, 1))}</u>${esc(exoName.slice(1))}</span></label>
+          <div class="hint">${k.can ? `${{ dos: "eXoDOS", w9x: "eXoWin9x", w3x: "eXoWin3x" }[g.c] || "eXo"} games play ${k.collRust ? "in Rust-DOS" : "eXo's way"} unless you pick otherwise here (Games Setup in Control Panel sets that).`
+            : "eXo has no DOSBox-X setup with its Windows 98 for this game, so it can't start in Rust-DOS."}</div>
         </fieldset>
         ${g.c === "w9x" ? `<fieldset><legend>Rust-DOS's built-in Windows</legend>
           <div>Rust-DOS <u>s</u>ettings for this game:</div>
           <input class="field set" style="width:100%;margin-top:3px" spellcheck="false" placeholder="e.g. win32_depth=8; fullscreen=true">
         </fieldset>` : ""}
-        ${k.exoWay ? "" : `<div class="hint">Hold Shift while a game starts to play it eXo's way that time. Saved in kit\\${esc(k.list)}.</div>`}`;
+        <div class="hint">Right-click the game to play it the other way once. Saved in kit\\${esc(k.list)}.</div>`;
       if (g.c === "w9x") $(".set", p).value = k.settings;
       const state = () => ({ rust: $("input[name=rd]:checked", p)?.value === "1",
         settings: g.c === "w9x" ? $(".set", p).value.trim() : undefined });
@@ -3037,7 +3037,6 @@ function rustTab(g, W) {
         document.body.classList.add("hourglass");
         try {
           await api("/api/runs", { id: g.id, ...state() });
-          await waitApplyQuietly();
         } catch (e) { msgBox("Plays in", esc(e.message), "error"); }
         document.body.classList.remove("hourglass");
         await loadGames(); refreshAll();
@@ -3425,7 +3424,6 @@ const showPlayLog = () => openTextWindow("play-log.txt", NOTICES.log.length ? NO
     else if (PROBLEMS.length && !DEMO) setTimeout(() => balloon({ title: "Games Setup", icon: "warn", text: PROBLEMS.join(" ") + " Click here to set it up.",
       onClick: () => showGamesSetup(PROBLEMS.some((x) => x.startsWith("Rust-DOS")) ? 2 : 0) }), 2500);
     if (!FIRST_RUN && !quiet && store.get("welcome", true)) setTimeout(showWelcome, 900);
-    if (APPLYING && !DEMO) setTimeout(() => showApplyProgress(), 1200);
     setTimeout(checkNotices, PROBLEMS.length ? 20000 : 4000);
   }, logo ? 300 : 0);
 })();
@@ -3510,7 +3508,6 @@ function demo() {
   if (d === "clouds" || d === "clouds98") { store.set("desk", { color: "#008080", wall: d === "clouds" ? "Clouds" : "Windows 98 Clouds", mode: "stretch" }); applyDesk(); }
   if (d === "firstrun") firstRunWizard();
   if (d === "welcome") showWelcome();
-  if (d === "applyprogress") showApplyProgress({ busy: true, coll: "eXoDOS", done: 3120, total: 7667, queue: ["eXoWin3x"], summaries: [], error: "" });
   if (d === "addremove") showAddRemove();
   if (d === "update") showUpdate();
   if (d === "saves") { const g = GAMES.find((x) => x.c === "dos" && x.i); if (g) { showProps(g); setTimeout(() => $$(".tab").find((x) => x.textContent === "Saves")?.dispatchEvent(new MouseEvent("mousedown")), 100); } }
@@ -3683,7 +3680,7 @@ async function showGamesSetup(tab = 0) {
         $(".way span", p).innerHTML = c.exoWay ? "Play in <u>R</u>ust-DOS" : "Play <u>e</u>Xo's Way"; $(".way", p).disabled = false;
       });
     p.insertAdjacentHTML("beforeend", `<div class="setbtns">${btnHtml("&Add...", "add")}${btnHtml("&Hide", "hide")}${info.kitOk ? btnHtml("Play &eXo's Way", "way") : ""}</div>` +
-      (info.kitOk ? `<div class="sub">In Rust-DOS, a collection's games play there when its games list in the eXo + Rust-DOS kit has them; eXo's way, all of them start as eXo starts them. Right-click a game to play it the other way once.</div>` : ""));
+      (info.kitOk ? `<div class="sub">Where a collection's games play unless a game's Properties > Plays in says otherwise. Right-click a game to play it the other way once.</div>` : ""));
     $(".hide", p).disabled = true;
     if (info.kitOk) {
       $(".way", p).disabled = true;
@@ -3714,7 +3711,6 @@ async function showGamesSetup(tab = 0) {
         const res = await setupCall("/api/collection", { key: f.key, root: f.root });
         if (res) { redraw(res); used.add(f.key); }
       }
-      if (used.size) showApplyProgress();
     };
   };
   const own = (p) => {
@@ -3758,7 +3754,7 @@ async function showGamesSetup(tab = 0) {
         const path = await browseFolder(kind === "rustdos" ? "Pick the folder Rust-DOS is in (with rust-dos.exe)." : "Pick a folder.", info[kind]);
         if (!path) return;
         const r = await setupCall("/api/folder", { kind, path });
-        if (r) { redraw(r); if (kind === "rustdos") showApplyProgress(); }
+        if (r) redraw(r);
       };
     }
   };
@@ -3865,7 +3861,6 @@ async function firstRunWizard() {
       W.close();
       await afterSetupChange();
       if (store.get("welcome", true)) showWelcome();
-      showApplyProgress();
       return;
     }
     step++; draw();
@@ -3891,7 +3886,7 @@ const WELCOME_TOPICS = [
     text: "Right-click an eXo game for Uninstall or Configure: eXo's setup menu, with the game's settings. With Rust-DOS you could also try it there: show where Rust-DOS is in Games Setup, on the Folders tab.<br><br>Click here to open Games Setup.",
     noRdAction: () => showGamesSetup(2) },
   { name: "When a Game Won't Start", pic: "tuneup", color: "#e0b000", rd: true,
-    text: "Hold Shift as you start an eXo game to play it eXo's way instead of in Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Plays in tab to choose where it starts, with its settings.<br><br>Click here to see the play log.",
+    text: "Right-click an eXo game and click Play eXo's Way to try it in eXo's DOSBox instead of Rust-DOS. If a game went eXo's way by itself, the play log says why. A game's Properties has a Plays in tab to choose where it starts, with its settings.<br><br>Click here to see the play log.",
     action: () => showPlayLog() },
 ];
 const welcomeText = () => `Windows 98 Game Launcher plays your old games: your eXo collections${RUSTDOS_OK ? ", in Rust-DOS where they can," : ""} and games of your own. Point to a topic on the left to find out more, or click it to start.`;
@@ -3934,73 +3929,6 @@ function showWelcome() {
   centre(W);
   setTimeout(() => $(".wlclose", W.body)?.focus(), 0);
   return W;
-}
-
-// Games Setup's progress window: the eXo + Rust-DOS kit switching a collection's games to Rust-DOS
-// (its games lists decide which), which goes on in the background. Hide closes the window, not the work.
-let APPLY_W = null;
-// One game's switch (Properties > Plays in) takes the kit a second: no window, unless it has to
-// wait behind a whole collection's apply, or fails
-async function waitApplyQuietly() {
-  const t0 = Date.now();
-  for (;;) {
-    const s = await api("/api/applystatus").catch(() => null);
-    if (!s) return;
-    if (!s.busy) { if (s.error) msgBox("Plays in", "Switching the game failed:<br><br>" + esc(s.error), "error"); return; }
-    if (s.total > 1 || Date.now() - t0 > 4000) return showApplyProgress();
-    await new Promise((r) => setTimeout(r, 150));
-  }
-}
-
-function showApplyProgress(demo) {
-  if (APPLY_W && WINS.has(APPLY_W)) { APPLY_W.activate(); return APPLY_W.done; }
-  const W = createWindow({ title: "Games Setup", icon: "gamesetup", w: 400, h: 100, dialog: true, resizable: false });
-  APPLY_W = W;
-  W.body.innerHTML = `<div class="dlgbody"><div style="display:flex;gap:12px;align-items:flex-start">${img("gamesetup", 32)}
-      <div style="flex:1"><div class="ap1">Getting ready...</div><div class="ap2" style="margin-top:4px">&nbsp;</div></div></div>
-      <div class="progbar sunken" style="margin-top:12px"><div></div></div><div class="ap3" style="margin-top:8px;min-height:13px"></div></div>
-    <div class="btnrow">${btnHtml("&Hide", "hide default")}</div>`;
-  const open = () => WINS.has(W);
-  const prev = W.onClose; W.onClose = () => { prev?.(); if (APPLY_W === W) APPLY_W = null; };
-  $(".hide", W.body).onclick = () => W.close();
-  W.el.addEventListener("keydown", (e) => { if (e.key === "Escape" || e.key === "Enter") W.close(); });
-  centre(W);
-  setTimeout(() => $(".hide", W.body)?.focus(), 0);
-  let resolve;
-  W.done = new Promise((r) => { resolve = r; });
-  const bar = $(".progbar > div", W.body);
-  const draw = (s) => {
-    $(".ap1", W.body).textContent = `Switching the ${s.coll || "collection's"} games to Rust-DOS...`;
-    $(".ap2", W.body).textContent = s.total ? `Game ${fmtN(s.done)} of ${fmtN(s.total)}` : "Looking at the games...";
-    $(".ap3", W.body).textContent = s.queue.length ? `Then: ${s.queue.join(", ")}` : "";
-    bar.style.width = (s.total ? Math.min(100, Math.round(s.done / s.total * 100)) : 0) + "%";
-  };
-  let first = true;
-  const tick = async () => {
-    const s = demo || await api("/api/applystatus").catch(() => null);
-    if (!s) { W.close(); resolve(); return; }
-    if (s.busy) {
-      if (open()) draw(s);
-      first = false;
-      if (!demo) setTimeout(tick, 400);
-      return;
-    }
-    // nothing was running: no window
-    if (first && !s.error) { W.close(); resolve(); return; }
-    await loadGames().then(() => refreshAll()).catch(() => {});
-    if (s.error) { W.close(); msgBox("Games Setup", "Switching the games to Rust-DOS failed:<br><br>" + esc(s.error), "error"); }
-    else if (open()) {
-      sound("default");
-      $(".ap1", W.body).textContent = "Done. The kit's games lists decide which games play in Rust-DOS.";
-      $(".ap2", W.body).innerHTML = s.summaries.map(esc).join("<br>") || "&nbsp;";
-      $(".ap3", W.body).textContent = "";
-      bar.style.width = "100%";
-      $(".hide span", W.body).textContent = "OK";
-    }
-    resolve();
-  };
-  tick();
-  return W.done;
 }
 
 // Control Panel > Add/Remove Programs: Windows 98's Install/Uninstall page for the installed eXo games.

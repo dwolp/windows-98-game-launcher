@@ -89,7 +89,6 @@ VIEWS = {
     "welcomehover": ("welcomehover", 1.0, True),
     "gamemenu":   ("gamemenu", 1.0, True),
     "displaysettings": ("displaysettings", 0.8, True),
-    "applyprogress": ("applyprogress", 1.0, True),
     "addremove":  ("addremove", 1.0, True),
     "uninstall":  ("uninstall", 1.0, True),
     "uninstallmany": ("uninstallmany", 1.5, True),

@@ -315,6 +315,13 @@ pub fn today() -> String {
 }
 
 /// The local date and time, "2026-12-16 12:30".
+/// The local time with seconds (the kit's play log)
+pub fn now_secs() -> String {
+    let mut st = SystemTime::default();
+    unsafe { GetLocalTime(&mut st) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", st.year, st.month, st.day, st.hour, st.minute, st.second)
+}
+
 pub fn now() -> String {
     let mut st = SystemTime::default();
     unsafe { GetLocalTime(&mut st) };

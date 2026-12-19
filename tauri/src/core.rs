@@ -1491,11 +1491,13 @@ fn runs_in(g: &Game) -> &'static str {
 struct RunsCtx {
     ini: HashMap<String, String>,
     lists: HashMap<String, KitList>,
+    /// eXo's index files (util\dosbox.txt, util\win9x.txt), by path, read once
+    index: HashMap<PathBuf, Vec<String>>,
 }
 
 impl RunsCtx {
     fn new() -> Self {
-        RunsCtx { ini: kit_ini(), lists: HashMap::new() }
+        RunsCtx { ini: kit_ini(), lists: HashMap::new(), index: HashMap::new() }
     }
 }
 
@@ -1518,6 +1520,143 @@ fn runs_in_with(g: &Game, inst: bool, cx: &mut RunsCtx) -> &'static str {
         return "exo";
     }
     if g.c == "w9x" { "rb" } else { "rd" }
+}
+
+// ------------------------------------------- which emulator eXo's own way starts
+// As eXo's scripts decide it: eXoDOS's launch.bat looks the game up in util\dosbox.txt, eXoWin9x's
+// game .bat in util\win9x.txt (a launcher: 9xlaunch*.bat), eXoWin3x's game .bat names its DOSBox.
+// eXo's own exception.bat (kept as exception-exo.bat under the kit's hook) can offer more.
+
+re!(EXO_DOSBOX, r#"(?i)\\dosbox\\(?:([^\\"%\r\n]+)\\)?dosbox(?:-x)?\.exe"#);
+re!(EXO_LAUNCHER, r"(?i)set\s+launcher=([A-Za-z0-9_]+\.bat)");
+
+/// A DOSBox build's name from its folder under eXo's emulators\dosbox ("" = the plain one)
+fn dosbox_label(dir: &str) -> String {
+    let d = dir.to_lowercase();
+    if let Some(r) = d.strip_prefix("ece").filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit())) {
+        return format!("DOSBox ECE r{r}");
+    }
+    if let Some(v) = d.strip_prefix("staging") {
+        return format!("DOSBox Staging {v}").trim_end().to_string();
+    }
+    match d.as_str() {
+        "" => "DOSBox 0.74".into(),
+        "074r3" => "DOSBox 0.74-3".into(),
+        "dosbox0.73" => "DOSBox 0.73".into(),
+        "ece" => "DOSBox ECE".into(),
+        "ece_svn" => "DOSBox ECE SVN".into(),
+        "svn" | "svn_2" => "DOSBox SVN".into(),
+        "daum" => "DOSBox SVN Daum".into(),
+        "x" | "x98" => "DOSBox-X".into(),
+        "x2" => "DOSBox-X 0.83.25".into(),
+        "x98_26" => "DOSBox-X nightly".into(),
+        "gunstick_dosbox" => "DOSBox GunStick".into(),
+        _ => format!("DOSBox ({dir})"),
+    }
+}
+
+/// The last line of an eXo index file that starts with the name, as findstr /i /b ... in a for loop
+fn exo_index(cx: &mut RunsCtx, f: PathBuf, name: &str) -> Option<String> {
+    let lines = cx.index.entry(f.clone()).or_insert_with(|| {
+        read_text(&f).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
+    });
+    let n = name.to_lowercase();
+    let hit = lines.iter().rev().find(|l| l.to_lowercase().starts_with(&n))?;
+    Some(hit.split_once(':').map(|(_, v)| v.trim().to_string()).unwrap_or_default())
+}
+
+/// eXo's own exception.bat for the game, if it has one (not the kit's hook)
+fn exo_exception(folder: &Path) -> Option<String> {
+    let kept = folder.join("exception-exo.bat");
+    let own = folder.join("exception.bat");
+    let f = if kept.is_file() { kept } else if own.is_file() && !hooked(&own) { own } else { return None };
+    read_text(&f).ok()
+}
+
+fn add_label(out: &mut Vec<String>, l: String) {
+    if !l.is_empty() && !out.contains(&l) {
+        out.push(l);
+    }
+}
+
+/// The emulators a script names: DOSBox builds by path, 86Box, PCBox, ScummVM
+fn script_emulators(t: &str, base: Option<&str>, out: &mut Vec<String>) {
+    if let Some(b) = base {
+        if t.to_lowercase().contains("%dosbox%") {
+            add_label(out, b.to_string());
+        }
+    }
+    for m in EXO_DOSBOX.captures_iter(t) {
+        add_label(out, dosbox_label(m.get(1).map_or("", |x| x.as_str())));
+    }
+    let lt = t.to_lowercase();
+    for (k, l) in [("86box", "86Box"), ("pcbox", "PCBox"), ("scummvm.exe", "ScummVM")] {
+        if lt.contains(k) {
+            add_label(out, l.into());
+        }
+    }
+}
+
+fn w9x_launcher_label(bat: &str, network: bool) -> String {
+    let b = bat.to_lowercase();
+    if b.starts_with("9xlaunch86box") {
+        match &b["9xlaunch86box".len()..] {
+            "me.bat" => "86Box (Windows ME)".into(),
+            "p2.bat" => "86Box (Pentium II)".into(),
+            _ => "86Box".into(),
+        }
+    } else if b.starts_with("9xlaunchpcbox") {
+        "PCBox".into()
+    } else if b == "9xlaunch2.bat" || network {
+        "DOSBox-X nightly".into() // 9xlaunch2 always, 9xlaunch for a game with Network.ps1
+    } else if b.starts_with("9xlaunch") {
+        "DOSBox-X".into()
+    } else {
+        String::new()
+    }
+}
+
+/// The emulator(s) eXo's own way starts the game in: "DOSBox Staging 0.81.1", "86Box or DOSBox-X"
+fn exo_build(g: &Game, cx: &mut RunsCtx) -> String {
+    let app = Path::new(&g.app);
+    let Some(folder) = app.parent() else { return String::new() };
+    let mut out = Vec::new();
+    match g.c.as_str() {
+        "dos" => {
+            let Some(root) = folder.ancestors().nth(3) else { return String::new() };
+            let base = exo_index(cx, root.join("util").join("dosbox.txt"), &stem_of(app))
+                .filter(|v| !v.is_empty())
+                .map(|v| dosbox_label(v.rsplit_once('\\').map_or("", |(d, _)| d)));
+            match exo_exception(folder) {
+                Some(t) => script_emulators(&t, base.as_deref(), &mut out),
+                None => out.extend(base),
+            }
+        }
+        "w9x" => {
+            let Some(root) = folder.ancestors().nth(4) else { return String::new() };
+            let network = folder.join("Network.ps1").is_file();
+            let idx = exo_index(cx, root.join("util").join("win9x.txt"), &name_of(folder))
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "9xlaunch.bat".into());
+            add_label(&mut out, w9x_launcher_label(&idx, network));
+            if let Some(t) = exo_exception(folder) {
+                for m in EXO_LAUNCHER.captures_iter(&t) {
+                    add_label(&mut out, w9x_launcher_label(&m[1], network));
+                }
+            }
+        }
+        "w3x" => {
+            let t = read_text(app).unwrap_or_default();
+            // the kit's block (rem eXo + Rust-DOS kit ... rem end of eXo + Rust-DOS kit) left out
+            let own = match (t.find(&format!("rem {MARKER}")), t.find(&format!("rem end of {MARKER}"))) {
+                (Some(a), Some(b)) if b > a => format!("{}{}", &t[..a], &t[b..]),
+                _ => t,
+            };
+            script_emulators(&own, None, &mut out);
+        }
+        _ => {}
+    }
+    out.join(" or ")
 }
 
 /// Change the game's line(s) in its kit list, the way a person would.
@@ -2941,7 +3080,15 @@ fn get(r: &Req) -> Resp {
                 o.insert("i".into(), json!(inst));
                 o.insert("m".into(), json!(m));
                 o.insert("x".into(), json!(x));
-                o.insert("r".into(), json!(runs_in_with(g, inst, &mut cx)));
+                let r = runs_in_with(g, inst, &mut cx);
+                o.insert("r".into(), json!(r));
+                if inst && ["dos", "w9x", "w3x"].contains(&g.c.as_str()) {
+                    // eXo's way: what it plays in, or what Shift and the Plays in tab would pick
+                    let eb = exo_build(g, &mut cx);
+                    if !eb.is_empty() {
+                        o.insert("eb".into(), json!(eb));
+                    }
+                }
                 o.insert("me".into(), json!(if m { ext_of(&g.man) } else { String::new() }));
                 if music_for(g).is_some() {
                     o.insert("mu".into(), json!(true));

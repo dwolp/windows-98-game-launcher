@@ -493,7 +493,7 @@ function sortItems(items, key, desc) {
 // ------------------------------------------------------------------ game folders, manuals, extras
 // A game opens as a folder too (Explore): Play, its manual, its Extras, Uninstall.
 const RUNS_TEXT = (g) => ({ rb: "Rust-DOS, built-in Windows", rd: "Rust-DOS", pc: "This PC's Windows",
-  exo: g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
+  exo: g.eb ? `eXo's ${g.eb}` : g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox" }[g.r] || "");
 const collNode = (c) => child(ROOT, { type: "coll", c });
 const gameNode = (g) => child(collNode(g.c), { type: "game", g });
 const extrasNode = (g, parent) => child(parent || gameNode(g), { type: "extras", g, sub: "" });
@@ -3011,7 +3011,7 @@ function rustTab(g, W) {
   return (p) => {
     p.innerHTML = "Loading...";
     api("/api/runs?id=" + encodeURIComponent(g.id)).then((k) => {
-      const exoName = g.c === "w9x" ? "eXo's DOSBox-X" : "eXo's DOSBox";
+      const exoName = RUNS_TEXT({ ...g, r: "exo" });
       p.innerHTML = `<div style="display:flex;align-items:center;gap:14px">${img("rustdos")}<div>Plays in: <b class="now">${esc(RUNS_TEXT({ ...g, r: k.runs }) || "(not installed)")}</b></div></div>
         <div class="etched" style="margin:10px 0"></div>
         <fieldset><legend>Start this game in</legend>
